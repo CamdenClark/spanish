@@ -1,9 +1,8 @@
 import { encodeAnswer } from "./audio";
-import { ratings, type Rating } from "../review";
 
 type Options = {
   cards: readonly { id: string; english: string; spanish: string }[];
-  onResult: (id: string, rating: Rating) => Promise<void>;
+  onResult: (id: string, rating: "again" | "good" | null) => Promise<void>;
 };
 
 export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
@@ -12,6 +11,7 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
   const speech = window.speechSynthesis;
   let position = 0;
   let available = false;
+  let output: AudioContext | undefined;
   let recorder: MediaRecorder | undefined;
   let timer: number | undefined;
 
@@ -59,45 +59,75 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
       body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
     });
     if (!response.ok) throw new Error("Voice unavailable");
-    return response.json() as Promise<{ available?: boolean; verdict?: string }>;
+    return response;
+  }
+
+  // Unlock playback on the tap, before waiting for the microphone or network.
+  function enableAudio() {
+    if (!available || !window.AudioContext) return;
+    output ??= new AudioContext();
+    void output.resume().catch(() => {});
+  }
+
+  async function feedback(spanish: string, verdict?: string) {
+    if (output) {
+      try {
+        const response = await post({ speak: true, spanish, verdict });
+        const buffer = await output.decodeAudioData(await response.arrayBuffer());
+        if (signal.aborted) return;
+        if (output.state === "running") {
+          const source = output.createBufferSource();
+          source.buffer = buffer;
+          source.connect(output.destination);
+          source.start();
+          await new Promise<void>(resolve => {
+            const timeout = window.setTimeout(resolve, buffer.duration * 1000 + 500);
+            source.onended = () => { window.clearTimeout(timeout); resolve(); };
+          });
+          return;
+        }
+      } catch {
+        // Keep the grade even if the voice service fails.
+      }
+    }
+    if (signal.aborted) return;
+    speak(spanish, "es-MX");
+    await new Promise(resolve => window.setTimeout(resolve, 2000));
   }
 
   function prompt(message = "Say it in Spanish.") {
     const card = cards[position];
-    if (!card) return;
+    if (!card) {
+      cue.textContent = "Practice complete";
+      show("");
+      return;
+    }
     cue.textContent = card.english;
     show(message, available ? "Gemini checks your recording via OpenRouter (up to 8 seconds)." :
-      "Check your own answer. No recording needed.");
+      "Listening only. Answers won’t be graded.");
     if (available) button("Record answer", record, true);
-    button("Show answer", () => reveal(), !available);
+    button("Show answer", () => { enableAudio(); void reveal(); }, !available);
     if (speech) button("Listen", () => speak(`How do you say ${card.english} in Spanish?`, "en-US"));
   }
 
-  function reveal(verdict?: string) {
+  async function reveal(verdict?: "correct" | "incorrect") {
     const card = cards[position]!;
-    const feedback = verdict === "correct" ? "Correct!" : verdict === "incorrect" ? "Not quite." : "";
-    show(`${feedback} ${card.spanish}`.trim(), "Choose a rating to save and continue.");
-    speak(card.spanish, "es-MX");
-    for (const rating of ratings) {
-      button(rating[0]!.toUpperCase() + rating.slice(1), async () => {
-        show("Saving…");
-        try {
-          await onResult(card.id, rating);
-        } catch {
-          if (!signal.aborted) {
-            reveal(verdict);
-            note.textContent = "Couldn’t save. Choose your rating again.";
-          }
-          return;
-        }
-        if (signal.aborted) return;
-        position++;
-        prompt();
-        const next = cards[position];
-        if (next) speak(`How do you say ${next.english} in Spanish?`, "en-US");
-      });
+    speech?.cancel();
+    const label = verdict === "correct" ? "Correct!" : verdict === "incorrect" ? "Not quite." : "";
+    show(`${label} ${card.spanish}`.trim(), verdict ? "" : "Not graded.");
+    await feedback(card.spanish, verdict);
+    if (signal.aborted) return;
+    try {
+      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again");
+    } catch {
+      if (!signal.aborted) prompt("Couldn’t save your answer. Please try again.");
+      return;
     }
-    if (speech) button("Listen", () => speak(card.spanish, "es-MX"));
+    if (signal.aborted) return;
+    position++;
+    prompt();
+    const next = cards[position];
+    if (next) speak(`How do you say ${next.english} in Spanish?`, "en-US");
   }
 
   function release() {
@@ -112,9 +142,10 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
     try {
       const audio = await encodeAnswer(recording);
       if (signal.aborted) return;
-      const { verdict } = await post({ english, spanish, audio });
+      const response = await post({ english, spanish, audio });
+      const { verdict } = await response.json() as { verdict: string };
       if (signal.aborted) return;
-      if (verdict === "correct" || verdict === "incorrect") reveal(verdict);
+      if (verdict === "correct" || verdict === "incorrect") await reveal(verdict);
       else prompt("Couldn’t hear that. Try again.");
     } catch {
       if (!signal.aborted) prompt("Couldn’t check that. Try again or show the answer.");
@@ -123,6 +154,7 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
 
   async function record() {
     speech?.cancel();
+    enableAudio();
     show("Waiting for microphone access…");
     let stream: MediaStream | undefined;
     try {
@@ -172,15 +204,18 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
   if (cards.length && typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined" &&
       typeof OfflineAudioContext !== "undefined") {
     const initialButton = controls.firstChild;
-    void post({ check: true }).then(result => {
+    void post({ check: true }).then(response => response.json()).then(result => {
       available = result.available === true;
       if (!signal.aborted && available && controls.firstChild === initialButton) prompt();
-    }).catch(() => { /* Self-rating stays available offline. */ });
+    }).catch(() => { /* Listening stays available offline. */ });
   }
   return () => {
     session.abort();
     release();
+    void output?.close();
     speech?.cancel();
     panel.remove();
+    controls.remove();
+    note.remove();
   };
 }

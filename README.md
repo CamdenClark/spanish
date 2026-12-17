@@ -1,12 +1,12 @@
 # Palabra
 
-A single-learner Spanish tutor. Flashcards and Voice rate the same five-word rounds. Due reviews come before new words. Again resets the interval to one minute. Good and Easy extend it. Only an explicit rating changes progress.
+A single-learner Spanish tutor. Flashcards and Voice share five-word rounds. Due reviews come before new words. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
 
 ## Run locally
 
 Use Node 24.18+ and `npm ci`, then `npm run dev`. Restart after editing. `npm run check` checks types and `npm test` runs the Worker and voice tests with isolated data. The local Miniflare server keeps D1 in `.data/` and trusts the development environment. Keep it behind a private portal. Anyone with access shares the deck and can spend API credit.
 
-Set `OPENROUTER_API_KEY` in the server environment before starting for Gemini grading and personalized lessons. Without it, Voice uses browser playback and self-rating. Recording needs HTTPS or localhost and microphone permission. Only Record answer sends audio (up to eight seconds) and the word pair to OpenRouter. The app doesn't store audio. Progress → Analyze progress & add words sends the vocabulary and review statistics, then saves the assessment and new cards.
+Set `OPENROUTER_API_KEY` in the server environment before starting for Gemini grading and personalized lessons. Without it, Voice uses browser playback without grading. Recording needs HTTPS or localhost and microphone permission. Only Record answer sends audio (up to eight seconds) and the word pair to OpenRouter. Gemini Flash TTS receives the Spanish feedback text for playback. The app doesn't store audio. Progress → Analyze progress & add words sends the vocabulary and review statistics, then saves the assessment and new cards.
 
 ## Cloudflare
 

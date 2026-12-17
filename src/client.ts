@@ -81,7 +81,7 @@ async function render(finished = false) {
   if (finished || !batch.length) {
     const next = Math.min(...cards.map(c => c.due))
     main.innerHTML = `<h1>${finished ? '¡Muy bien! Round complete.' : 'All caught up'}</h1>
-      <p>${batch.length ? 'Your ratings are saved.' : `Next review: ${when(next, now)}`}</p>
+      <p>${batch.length ? (mode === '#voice' ? 'Only graded answers count toward progress.' : 'Your ratings are saved.') : `Next review: ${when(next, now)}`}</p>
       <button class="primary">${batch.length ? 'Start next round' : 'Check for reviews'}</button> <a href="#progress">View progress</a>`
     main.querySelector('button')!.onclick = () => render()
     return
@@ -92,9 +92,9 @@ async function render(finished = false) {
   function count() {
     main.querySelector('.count')!.innerHTML = `<strong>Card ${index + 1} of ${batch.length}</strong><div class="meter">${batch.map((_, i) => `<i class="${i <= index ? 'active' : ''}"></i>`).join('')}</div>`
   }
-  async function save(id: string, rating: Rating) {
+  async function save(id: string, rating: Rating | null) {
     try {
-      await api('review', { id, rating, reviews: batch[index].reviews })
+      if (rating !== null) await api('review', { id, rating, reviews: batch[index].reviews })
     } catch (error) {
       if (error instanceof Error && error.message === '409') {
         if (page === current) void render()
