@@ -1,0 +1,7 @@
+node_modules/
+.amp/in/
+.amp/portals/
+.alchemy/
+.env*
+dist/
+.data/

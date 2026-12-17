@@ -1,0 +1,26 @@
+import { Miniflare } from 'miniflare'
+import { readFile } from 'node:fs/promises'
+
+export async function start(options = {}) {
+  const contents = await readFile('dist/worker.mjs', 'utf8')
+  const mf = new Miniflare({
+    workers: [{ config: {
+      name: 'tutor', compatibilityDate: '2026-06-01',
+      manifest: { mainModule: 'worker.mjs', modules: { 'worker.mjs': { type: 'esm', contents } } },
+      assets: { directory: 'dist/public', hasUserWorker: true },
+      env: {
+        DB: { type: 'd1', id: 'DB' }, LOCAL: { type: 'text', value: 'true' },
+        OPENROUTER_API_KEY: { type: 'text', value: process.env.OPENROUTER_API_KEY ?? '' },
+      },
+    } }], ...options,
+  })
+  const db = await mf.getD1Database('DB')
+  const sql = await readFile('migrations/001.sql', 'utf8')
+  await db.batch(sql.split(';').filter(s => s.trim()).map(s => db.prepare(s)))
+  return mf
+}
+
+if (import.meta.main) {
+  const mf = await start({ port: Number(process.env.PORT || 8787), host: '0.0.0.0', resourcePersistencePath: '.data' })
+  console.log(`Listening on ${await mf.ready}`)
+}
