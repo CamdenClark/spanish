@@ -1,3 +1,28 @@
+import type { D1Database } from '@cloudflare/workers-types';
+
+export async function clip(db: D1Database, key: string, id: string, lang: 'en' | 'es') {
+  const cached = await db.prepare('SELECT wav FROM speech WHERE card=? AND lang=?')
+    .bind(id, lang).first<number[]>('wav');
+  if (cached) return new Uint8Array(cached);
+  const card = await db.prepare('SELECT english, spanish FROM cards WHERE id=?')
+    .bind(id).first<{ english: string; spanish: string }>();
+  if (!card || !key) return null;
+  const response = await fetch('https://openrouter.ai/api/v1/audio/speech', {
+    method: 'POST', signal: AbortSignal.timeout(12000),
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'google/gemini-2.5-flash-tts', voice: 'Kore', response_format: 'wav',
+      input: lang === 'en' ? `Translate: ${card.english}.` : `${card.spanish}.`,
+      instructions: `Read only the given words, in ${lang === 'en' ? 'American English' : 'Mexican Spanish'}, as a warm, encouraging tutor. Speak clearly at a natural pace.`,
+    }),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const wav = new Uint8Array(await response.arrayBuffer());
+  if (wav.length <= 44 || String.fromCharCode(...wav.slice(0, 4)) !== 'RIFF') return null;
+  await db.prepare('INSERT OR IGNORE INTO speech VALUES (?,?,?)').bind(id, lang, wav).run();
+  return wav;
+}
+
 const criteria = {
   correct: "An understandable Spanish translation. Accept synonyms, accents and optional articles.",
   incorrect: "An audible answer with a different meaning, an English answer or an admission of not knowing.",
@@ -15,23 +40,6 @@ export async function handleVoice(request: Request, openRouterKey: string): Prom
   if (body?.check === true) return Response.json({ available: !!openRouterKey });
   if (!openRouterKey) return new Response(null, { status: 503 });
   const headers = { Authorization: `Bearer ${openRouterKey}`, "Content-Type": "application/json" };
-  if (body?.speak === true) {
-    const { spanish, verdict } = body;
-    if (typeof spanish !== "string" || !spanish.trim() || spanish.length > 150) {
-      return new Response(null, { status: 400 });
-    }
-    const intro = verdict === "correct" ? "¡Muy bien!" : verdict === "incorrect" ? "Casi. Se dice:" : "Se dice:";
-    const audio = await fetch("https://openrouter.ai/api/v1/audio/speech", {
-      method: "POST", headers, signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash-tts", voice: "Kore", response_format: "wav",
-        input: `${intro} ${spanish}`,
-        instructions: "Speak in Mexican Spanish, slowly and warmly for a beginner. Pause before the vocabulary word.",
-      }),
-    }).catch(() => null);
-    if (!audio?.ok || !audio.body) return new Response(null, { status: 502 });
-    return new Response(audio.body, { headers: { "Content-Type": "audio/wav" } });
-  }
   const { english, spanish, audio } = body ?? {};
   if (typeof english !== "string" || !english.trim() || english.length > 150 ||
       typeof spanish !== "string" || !spanish.trim() || spanish.length > 150 ||

@@ -1,4 +1,5 @@
 import { mountVoice } from './voice/client.ts'
+import { unlock } from './voice/playback.ts'
 import { queue, minutes, ratings, type Card, type Rating } from './review.ts'
 
 const main = document.querySelector('main')!
@@ -83,7 +84,10 @@ async function render(finished = false) {
     main.innerHTML = `<h1>${finished ? '¡Muy bien! Round complete.' : 'All caught up'}</h1>
       <p>${batch.length ? (mode === '#voice' ? 'Only graded answers count toward progress.' : 'Your ratings are saved.') : `Next review: ${when(next, now)}`}</p>
       <button class="primary">${batch.length ? 'Start next round' : 'Check for reviews'}</button> <a href="#progress">View progress</a>`
-    main.querySelector('button')!.onclick = () => render()
+    main.querySelector('button')!.onclick = () => {
+      if (mode === '#voice') unlock()
+      void render()
+    }
     return
   }
   main.innerHTML = '<div class="row count"></div><div id="study"></div>'
@@ -92,7 +96,7 @@ async function render(finished = false) {
   function count() {
     main.querySelector('.count')!.innerHTML = `<strong>Card ${index + 1} of ${batch.length}</strong><div class="meter">${batch.map((_, i) => `<i class="${i <= index ? 'active' : ''}"></i>`).join('')}</div>`
   }
-  async function save(id: string, rating: Rating | null) {
+  async function save(id: string, rating: Rating | null, feedback?: Promise<void>) {
     try {
       if (rating !== null) await api('review', { id, rating, reviews: batch[index].reviews })
     } catch (error) {
@@ -102,6 +106,7 @@ async function render(finished = false) {
       }
       throw error
     }
+    await feedback
     if (page !== current) return
     index++
     if (index === batch.length) return void render(true)
@@ -133,7 +138,7 @@ async function render(finished = false) {
     })
   }
   count()
-  if (mode === '#voice') cleanup = mountVoice(root, { cards: batch, onResult: save })
+  if (mode === '#voice') cleanup = mountVoice(root, { cards: batch, ai, onResult: save })
   else flashcard()
 }
 
@@ -143,5 +148,6 @@ window.addEventListener('keydown', event => {
   const button = buttons.length === 1 && event.code === 'Space' ? buttons[0] : buttons.length === 4 && buttons[Number(event.key) - 1]
   if (button) { event.preventDefault(); button.click() }
 })
+document.querySelector('nav a[href="#voice"]')!.addEventListener('click', unlock)
 window.addEventListener('hashchange', () => render())
 void render()

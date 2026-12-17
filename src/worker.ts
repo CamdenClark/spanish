@@ -1,7 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { Effect, Option, Schema } from 'effect'
 import { minutes, ratings, type Card } from './review.ts'
-import { handleVoice } from './voice/server.ts'
+import { clip, handleVoice } from './voice/server.ts'
 
 type Env = { DB: D1Database, LOCAL?: string, PASSWORD?: string, OPENROUTER_API_KEY: string }
 const Review = Schema.Struct({ id: Schema.String, reviews: Schema.Int, rating: Schema.Literals(ratings) })
@@ -36,7 +36,7 @@ function generate(cards: Card[], key: string) {
 }
 
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(task: Promise<unknown>): void }) {
     const { DB, OPENROUTER_API_KEY: key } = env
     if (env.LOCAL !== 'true' && (!env.PASSWORD || request.headers.get('authorization') !== `Basic ${btoa(`camden:${env.PASSWORD}`)}`)) {
       return new Response('Sign in', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Spanish"' } })
@@ -46,6 +46,12 @@ export default {
     if (pathname === '/api/cards' && request.method === 'GET') {
       const assessment = await DB.prepare('SELECT assessment FROM tutor WHERE id=1').first<string>('assessment')
       return Response.json({ cards: await all(), assessment, ai: Boolean(key), now: Date.now() }, { headers: { 'cache-control': 'no-store' } })
+    }
+    const speech = pathname.match(/^\/api\/speech\/([\da-f-]{36})\/(en|es)$/)
+    if (speech && request.method === 'GET' && request.headers.get('x-tutor') === '1') {
+      const audio = await clip(DB, key, speech[1], speech[2] === 'en' ? 'en' : 'es')
+      return audio ? new Response(audio, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=2592000, immutable' } })
+        : new Response(null, { status: 503 })
     }
     if (request.method !== 'POST' || request.headers.get('x-tutor') !== '1') return new Response(null, { status: 403 })
     if (pathname === '/api/voice') return handleVoice(request, key)
@@ -65,12 +71,15 @@ export default {
       const lesson = await Effect.runPromise(Effect.option(generate(await all(), key)))
       if (Option.isNone(lesson)) return new Response(null, { status: 502 })
       const inserts = lesson.value.cards.map(c => DB.prepare(
-        'INSERT OR IGNORE INTO cards(id,spanish,english,example,translation) VALUES (?,?,?,?,?)',
+        'INSERT OR IGNORE INTO cards(id,spanish,english,example,translation) VALUES (?,?,?,?,?) RETURNING id',
       ).bind(crypto.randomUUID(), c.spanish.trim().toLowerCase(), c.english, c.example, c.translation))
-      const [, ...results] = await DB.batch([
+      const [, ...results] = await DB.batch<{ id: string }>([
         DB.prepare('INSERT OR REPLACE INTO tutor VALUES (1, ?)').bind(lesson.value.assessment), ...inserts,
       ])
-      return Response.json({ added: results.filter(r => r.meta.changes).length })
+      const added = results.flatMap(r => r.results.map(row => row.id))
+      // Render both sides after returning the lesson, without blocking study.
+      ctx?.waitUntil(Promise.allSettled(added.flatMap(id => [clip(DB, key, id, 'en'), clip(DB, key, id, 'es')])))
+      return Response.json({ added: added.length })
     }
     return new Response(null, { status: 404 })
   },

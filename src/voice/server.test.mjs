@@ -61,16 +61,7 @@ test('forwards WAV and returns only valid Gemini decisions', async t => {
   assert.equal((await handleVoice(request(answer), 'key')).status, 502);
 });
 
-test('voices the correction without sending learner audio to TTS', async t => {
-  const upstream = t.mock.method(globalThis, 'fetch', async () => new Response('wav bytes'));
-  const response = await handleVoice(request({ ...answer, speak: true, verdict: 'incorrect' }), 'key');
-  assert.equal(response.headers.get('content-type'), 'audio/wav');
-  assert.equal(await response.text(), 'wav bytes');
-  const [url, options] = upstream.mock.calls[0].arguments;
-  assert.equal(url, 'https://openrouter.ai/api/v1/audio/speech');
-  const body = JSON.parse(options.body);
-  assert.equal(body.model, 'google/gemini-2.5-flash-tts');
-  assert.equal(body.response_format, 'wav');
-  assert.match(body.input, /Se dice: agua/);
-  assert.ok(!options.body.includes(answer.audio));
+test('the grading route cannot synthesize arbitrary text', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail());
+  assert.equal((await handleVoice(request({ speak: true, spanish: 'agua' }), 'key')).status, 400);
 });

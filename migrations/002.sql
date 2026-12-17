@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS speech (
+  card TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  lang TEXT NOT NULL,
+  wav BLOB NOT NULL,
+  PRIMARY KEY (card, lang)
+);

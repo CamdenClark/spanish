@@ -1,17 +1,19 @@
 import { encodeAnswer } from "./audio";
+import { playback, unlock } from "./playback";
 
 type Options = {
   cards: readonly { id: string; english: string; spanish: string }[];
-  onResult: (id: string, rating: "again" | "good" | null) => Promise<void>;
+  ai: boolean;
+  onResult: (id: string, rating: "again" | "good" | null, feedback: Promise<void>) => Promise<void>;
 };
 
-export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
+export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) {
   const session = new AbortController();
   const { signal } = session;
-  const speech = window.speechSynthesis;
+  const audio = playback(signal);
   let position = 0;
-  let available = false;
-  let output: AudioContext | undefined;
+  const available = ai && typeof navigator.mediaDevices?.getUserMedia === "function" &&
+    typeof MediaRecorder !== "undefined" && typeof OfflineAudioContext !== "undefined";
   let recorder: MediaRecorder | undefined;
   let timer: number | undefined;
 
@@ -44,15 +46,6 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
     controls.append(item);
   }
 
-  function speak(text: string, lang: string) {
-    if (!speech) return;
-    speech.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang;
-    utterance.rate = 0.85;
-    speech.speak(utterance);
-  }
-
   async function post(body: object) {
     const response = await fetch("/api/voice", {
       method: "POST", headers: { "Content-Type": "application/json", "x-tutor": "1" },
@@ -62,63 +55,25 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
     return response;
   }
 
-  // Unlock playback on the tap, before waiting for the microphone or network.
-  function enableAudio() {
-    if (!available || !window.AudioContext) return;
-    output ??= new AudioContext();
-    void output.resume().catch(() => {});
-  }
-
-  async function feedback(spanish: string, verdict?: string) {
-    if (output) {
-      try {
-        const response = await post({ speak: true, spanish, verdict });
-        const buffer = await output.decodeAudioData(await response.arrayBuffer());
-        if (signal.aborted) return;
-        if (output.state === "running") {
-          const source = output.createBufferSource();
-          source.buffer = buffer;
-          source.connect(output.destination);
-          source.start();
-          await new Promise<void>(resolve => {
-            const timeout = window.setTimeout(resolve, buffer.duration * 1000 + 500);
-            source.onended = () => { window.clearTimeout(timeout); resolve(); };
-          });
-          return;
-        }
-      } catch {
-        // Keep the grade even if the voice service fails.
-      }
-    }
-    if (signal.aborted) return;
-    speak(spanish, "es-MX");
-    await new Promise(resolve => window.setTimeout(resolve, 2000));
-  }
-
-  function prompt(message = "Say it in Spanish.") {
+  function prompt(message?: string) {
     const card = cards[position];
-    if (!card) {
-      cue.textContent = "Practice complete";
-      show("");
-      return;
-    }
     cue.textContent = card.english;
-    show(message, available ? "Gemini checks your recording via OpenRouter (up to 8 seconds)." :
+    show(message ?? "Say it in Spanish.", available ? "Gemini checks your recording via OpenRouter (up to 8 seconds)." :
       "Listening only. Answers won’t be graded.");
     if (available) button("Record answer", record, true);
-    button("Show answer", () => { enableAudio(); void reveal(); }, !available);
-    if (speech) button("Listen", () => speak(`How do you say ${card.english} in Spanish?`, "en-US"));
+    button("Show answer", () => { unlock(); void reveal(); }, !available);
+    button("Listen", () => { unlock(); void audio.prompt(card.id); });
+    if (!message) void audio.prompt(card.id);
+    audio.prepare(card.id);
+    if (cards[position + 1]) audio.prepare(cards[position + 1].id);
   }
 
   async function reveal(verdict?: "correct" | "incorrect") {
     const card = cards[position]!;
-    speech?.cancel();
     const label = verdict === "correct" ? "Correct!" : verdict === "incorrect" ? "Not quite." : "";
     show(`${label} ${card.spanish}`.trim(), verdict ? "" : "Not graded.");
-    await feedback(card.spanish, verdict);
-    if (signal.aborted) return;
     try {
-      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again");
+      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again", audio.answer(card.id, verdict));
     } catch {
       if (!signal.aborted) prompt("Couldn’t save your answer. Please try again.");
       return;
@@ -126,8 +81,6 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
     if (signal.aborted) return;
     position++;
     prompt();
-    const next = cards[position];
-    if (next) speak(`How do you say ${next.english} in Spanish?`, "en-US");
   }
 
   function release() {
@@ -153,8 +106,8 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
   }
 
   async function record() {
-    speech?.cancel();
-    enableAudio();
+    audio.stop();
+    unlock();
     show("Waiting for microphone access…");
     let stream: MediaStream | undefined;
     try {
@@ -180,6 +133,7 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
       active.start();
       show("Listening…");
       const finish = () => {
+        unlock();
         if (active.state === "recording") active.stop();
         show("Checking…");
       };
@@ -194,6 +148,7 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
   }
 
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) audio.stop();
     if (document.hidden && recorder) {
       release();
       prompt("Recording canceled.");
@@ -201,19 +156,9 @@ export function mountVoice(root: HTMLElement, { cards, onResult }: Options) {
   }, { signal });
 
   prompt();
-  if (cards.length && typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined" &&
-      typeof OfflineAudioContext !== "undefined") {
-    const initialButton = controls.firstChild;
-    void post({ check: true }).then(response => response.json()).then(result => {
-      available = result.available === true;
-      if (!signal.aborted && available && controls.firstChild === initialButton) prompt();
-    }).catch(() => { /* Listening stays available offline. */ });
-  }
   return () => {
     session.abort();
     release();
-    void output?.close();
-    speech?.cancel();
     panel.remove();
     controls.remove();
     note.remove();

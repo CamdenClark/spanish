@@ -1,5 +1,5 @@
 import { Miniflare } from 'miniflare'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 
 export async function start(options = {}) {
   const contents = await readFile('dist/worker.mjs', 'utf8')
@@ -15,8 +15,10 @@ export async function start(options = {}) {
     } }], ...options,
   })
   const db = await mf.getD1Database('DB')
-  const sql = await readFile('migrations/001.sql', 'utf8')
-  await db.batch(sql.split(';').filter(s => s.trim()).map(s => db.prepare(s)))
+  for (const file of (await readdir('migrations')).sort()) {
+    const sql = await readFile(`migrations/${file}`, 'utf8')
+    await db.batch(sql.split(';').filter(s => s.trim()).map(s => db.prepare(s)))
+  }
   return mf
 }
 

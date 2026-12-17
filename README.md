@@ -6,7 +6,9 @@ A single-learner Spanish tutor. Flashcards and Voice share five-word rounds. Due
 
 Use Node 24.18+ and `npm ci`, then `npm run dev`. Restart after editing. `npm run check` checks types and `npm test` runs the Worker and voice tests with isolated data. The local Miniflare server keeps D1 in `.data/` and trusts the development environment. Keep it behind a private portal. Anyone with access shares the deck and can spend API credit.
 
-Set `OPENROUTER_API_KEY` in the server environment before starting for Gemini grading and personalized lessons. Without it, Voice uses browser playback without grading. Recording needs HTTPS or localhost and microphone permission. Only Record answer sends audio (up to eight seconds) and the word pair to OpenRouter. Gemini Flash TTS receives the Spanish feedback text for playback. The app doesn't store audio. Progress → Analyze progress & add words sends the vocabulary and review statistics, then saves the assessment and new cards.
+Set `OPENROUTER_API_KEY` in the server environment before starting for Gemini grading and personalized lessons. Recording needs HTTPS or localhost and microphone permission. Only Record answer sends a recording (up to eight seconds) and the word pair to OpenRouter. The app never stores learner audio. Progress → Analyze progress & add words sends vocabulary and review statistics, then saves the assessment and new cards.
+
+Voice plays Gemini 2.5 Flash TTS (Kore) for English cues, Spanish answers and feedback. The starter deck uses bundled MP3s in `public/audio` named `<card id>-en.mp3` and `<card id>-es.mp3`, playable without a key. For new words the Worker requests two clips per card in the background through OpenRouter and caches them in D1. The browser prepares the current and next card while you practice. Tap Listen to replay or start sound if you opened Voice directly.
 
 ## Cloudflare
 
