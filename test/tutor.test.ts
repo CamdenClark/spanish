@@ -15,8 +15,8 @@ test('private Worker requires the admin session, blocks registration and revokes
   const call = (path: string, body?: object, cookie = '') => mf.dispatchFetch(origin + '/api/' + path, {
     method: body ? 'POST' : 'GET', headers: { ...headers, origin, cookie }, body: JSON.stringify(body),
   })
-  for (const route of ['cards', 'speech/'+crypto.randomUUID()+'/en', 'lesson', 'review', 'voice']) {
-    assert.equal((await call(route, ['lesson','review','voice'].includes(route) ? {} : undefined)).status, 401)
+  for (const route of ['cards', 'speech/'+crypto.randomUUID()+'/en', 'conjugations', 'conjugations/review', 'lesson', 'review', 'voice']) {
+    assert.equal((await call(route, ['lesson','review','voice','conjugations/review'].includes(route) ? {} : undefined)).status, 401)
   }
   const email = 'camden@palabra.invalid'
   assert.equal((await call('auth/sign-up/email', { email, password, name: 'Other' })).status, 404)

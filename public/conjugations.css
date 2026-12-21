@@ -1,0 +1,5 @@
+.conjugations .word{margin-bottom:4px}
+.conjugations .meaning{margin:22px 0 0;color:inherit;font-weight:400}
+.conjugations .meaning :is(span,strong){color:var(--blue)}
+.conjugations .note{text-align:center}
+.conjugations .meter i{min-width:0}

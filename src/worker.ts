@@ -1,3 +1,4 @@
+import { handleConjugations } from './conjugations/server.ts'
 import { authorize, type AuthEnv } from './auth.ts'
 import { Effect, Option, Schema } from 'effect'
 import { minutes, ratings, type Card } from './review.ts'
@@ -43,6 +44,7 @@ export default {
       if (response) return response
     }
     const { pathname } = new URL(request.url)
+    if (pathname === '/api/conjugations' || pathname === '/api/conjugations/review') return handleConjugations(request, DB)
     const all = async () => (await DB.prepare(`SELECT c.*, ch.chapter, ch.title, ch.position
       FROM cards c LEFT JOIN chapters ch ON ch.spanish=c.spanish ORDER BY c.rowid`).all<Card>()).results
     if (pathname === '/api/cards' && request.method === 'GET') {

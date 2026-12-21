@@ -1,15 +1,12 @@
+import { mountConjugations } from './conjugations/client.ts'
 import { mountVoice } from './voice/client.ts'
 import { unlock } from './voice/playback.ts'
 import { queue, minutes, ratings, type Card, type Rating } from './review.ts'
 
 const main = document.querySelector('main')!
-const deck = document.querySelector<HTMLSelectElement>('#deck')!
+const home = document.querySelector('nav')!
+const path = document.querySelector<HTMLElement>('.path')!
 const logout = document.querySelector<HTMLButtonElement>('#logout')!
-deck.onchange = () => {
-  localStorage.setItem('chapter', deck.value)
-  if (location.hash === '#voice') unlock()
-  void render()
-}
 logout.onclick = async () => {
   try {
     await api('auth/sign-out', {})
@@ -71,10 +68,10 @@ function when(due: number, now: number) {
 function progress(cards: Card[], now: number, ai: boolean, assessment: string | null) {
   const seen = cards.filter(c => c.reviews).sort((a,b) => a.due - b.due)
   const known = seen.filter(c => c.interval >= 1440).length
-  main.innerHTML = `<h1>Progress</h1>
+  main.innerHTML = `<h1>Vocabulary progress</h1>
     <p>${known} familiar · ${seen.length - known} learning · ${cards.length - seen.length} new</p>
     ${seen.length ? `<table><thead><tr><th>Word</th><th>Last rating</th><th>Next review</th></tr></thead><tbody>${seen.map(c =>
-      `<tr><td lang="es">${escape(c.spanish)}<span lang="en">${escape(c.english)}</span></td><td>${c.rating}</td><td>${when(c.due, now)}</td></tr>`).join('')}</tbody></table>` : '<p>Rate your first card in either mode to start tracking words.</p>'}
+      `<tr><td lang="es">${escape(c.spanish)}<span lang="en">${escape(c.english)}</span></td><td>${c.rating}</td><td>${when(c.due, now)}</td></tr>`).join('')}</tbody></table>` : '<p>Rate a flashcard or record a Voice answer to start tracking words.</p>'}
     <p class="note">Familiar words have a review interval of at least one day.</p>
     <p role="status">${escape(assessment ?? '')} ${escape(notice)}</p>
     ${ai ? '<button class="primary">Analyze progress &amp; add words</button>' : '<p class="note">Connect OpenRouter to get personalized words and feedback.</p>'}`
@@ -99,12 +96,18 @@ async function render(skipped = false) {
   cleanup?.()
   cleanup = undefined
   const current = ++page
-  const mode = location.hash || '#cards'
-  for (const a of document.querySelectorAll('nav a, header a:not(.brand)')) {
+  const mode = location.hash
+  const practice = { '#cards': 'Flashcards', '#voice': 'Voice', '#conjugations': 'Conjugations' }[mode]
+  home.hidden = Boolean(practice) || mode === '#progress'
+  path.hidden = !home.hidden
+  path.querySelector('strong')!.textContent = practice ?? ''
+  window.scrollTo(0, 0)
+  for (const a of document.querySelectorAll('header a')) {
     if (a.getAttribute('href') === mode) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   }
-  main.textContent = 'Loading cards…'
+  if (!home.hidden && !document.body.classList.contains('locked')) return main.replaceChildren()
+  main.textContent = 'Loading…'
   let state: { cards: Card[], now: number, ai: boolean, authenticated: boolean, assessment: string | null }
   try {
     state = await api('cards')
@@ -116,30 +119,23 @@ async function render(skipped = false) {
     return
   }
   if (current !== page) return
-  const { now, ai } = state
+  const { now, ai, cards } = state
   document.body.classList.remove('locked')
   logout.hidden = !state.authenticated
-  const chapters = new Map(state.cards.filter(c => c.chapter).map(c => [c.chapter, c.title]))
-  deck.replaceChildren(new Option('All words', '0'))
-  for (const [number, title] of chapters) deck.add(new Option(`${number} · ${title}`, String(number)))
-  deck.value = localStorage.getItem('chapter') ?? '0'
-  if (!deck.value) deck.value = '0'
-  deck.hidden = !chapters.size
-  const cards = deck.value === '0' ? state.cards : state.cards.filter(c => c.chapter === Number(deck.value))
-    .sort((a,b) => a.position! - b.position!)
+  if (!home.hidden) return main.replaceChildren()
+  if (mode === '#conjugations') {
+    cleanup = mountConjugations(main, api)
+    return
+  }
   if (mode === '#progress') {
     progress(cards, now, ai, state.assessment)
-    if (deck.value !== '0') {
-      main.querySelector('button')?.remove()
-      main.querySelector('[role=status]')!.textContent = 'Original practice aligned with the chapter topics in ¿Cómo se dice? (11th edition).'
-    }
     return
   }
   const batch = queue(cards, now)
   const started = Date.now()
   if (skipped || !batch.length) {
     const next = Math.min(...cards.map(c => c.due))
-    main.innerHTML = `<h1>${batch.length ? 'End of deck' : 'All caught up'}</h1>
+    main.innerHTML = `<h1>${batch.length ? 'Practice complete' : 'All caught up'}</h1>
       <p>${batch.length ? 'Only graded answers count toward progress.' : `Next review: ${when(next, now)}`}</p>
       <button class="primary">${batch.length ? 'Practice again' : 'Check for reviews'}</button> <a href="#progress">View progress</a>`
     main.querySelector('button')!.onclick = () => {
@@ -207,7 +203,8 @@ async function render(skipped = false) {
 
 window.addEventListener('keydown', event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.target !== document.body) return
-  const buttons = main.querySelectorAll<HTMLButtonElement>('.actions:not(.voice) button')
+  if (location.hash !== '#cards') return
+  const buttons = main.querySelectorAll<HTMLButtonElement>('.actions button')
   const button = buttons.length === 1 && event.code === 'Space' ? buttons[0] : buttons.length === 4 && buttons[Number(event.key) - 1]
   if (button) { event.preventDefault(); button.click() }
 })

@@ -1,6 +1,6 @@
 # Palabra
 
-A single-learner Spanish tutor. Flashcards and Voice continue until the selected deck has no more cards ready. Due reviews come before new words. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
+A single-learner Spanish tutor. Choose Flashcards, Voice or Conjugations on the home screen. Flashcards and Voice share one vocabulary schedule across all chapters and continue until no cards are ready. Conjugations tracks 48 present-tense verb forms separately. Due reviews come before new material. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
 
 ## Run locally
 
