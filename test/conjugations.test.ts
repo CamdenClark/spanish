@@ -14,7 +14,9 @@ test('present forms have separate schedules and due reviews precede new forms', 
     method: 'POST', headers: { 'x-tutor': header }, body: JSON.stringify({ id, rating, reviews }),
   }), db)
   const forms = await load()
-  assert.equal(new Set(forms.map(f => f.id)).size, 48)
+  assert.equal(new Set(forms.map(f => f.id)).size, 40)
+  assert.ok(forms.every(f => f.subject !== 'vosotros'))
+  assert.equal(forms.find(f => f.id === 'present:tener:ellos')?.answer, 'tienen')
   assert.ok(forms.every(f => f.answer && !f.reviews))
   assert.equal(forms.find(f => f.id === 'present:hablar:yo')?.answer, 'hablo')
   assert.equal(forms.find(f => f.id === 'present:estar:tú')?.answer, 'estás')

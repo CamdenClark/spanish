@@ -1,6 +1,8 @@
 # Palabra
 
-A single-learner Spanish tutor. Choose Flashcards, Voice or Conjugations on the home screen. Flashcards and Voice share one vocabulary schedule across all chapters and continue until no cards are ready. Conjugations tracks 48 present-tense verb forms separately. Due reviews come before new material. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
+Camden is learning Mexican Spanish. Use Mexican vocabulary and examples. For plural “you,” use *ustedes*, which takes the same verb forms as *ellos*. Omit *vosotros* from practice.
+
+Choose Flashcards, Voice or Conjugations on the home screen. Flashcards and Voice share one vocabulary schedule across all chapters and continue until no cards are ready. Conjugations tracks 40 present-tense verb forms separately. Due reviews come before new material. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
 
 ## Run locally
 

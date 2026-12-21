@@ -1,15 +1,15 @@
 import type { Card } from '../review.ts'
 
-const subjects = ['yo', 'tú', 'ella', 'nosotros', 'vosotros', 'ellos']
+const subjects = ['yo', 'tú', 'ella', 'nosotros', 'ellos']
 const verbs = [
-  ['hablar', 'to speak', 'hablo hablas habla hablamos habláis hablan'],
-  ['ser', 'to be', 'soy eres es somos sois son'],
-  ['comer', 'to eat', 'como comes come comemos coméis comen'],
-  ['tener', 'to have', 'tengo tienes tiene tenemos tenéis tienen'],
-  ['vivir', 'to live', 'vivo vives vive vivimos vivís viven'],
-  ['ir', 'to go', 'voy vas va vamos vais van'],
-  ['estar', 'to be', 'estoy estás está estamos estáis están'],
-  ['hacer', 'to do or make', 'hago haces hace hacemos hacéis hacen'],
+  ['hablar', 'to speak', 'hablo hablas habla hablamos hablan'],
+  ['ser', 'to be', 'soy eres es somos son'],
+  ['comer', 'to eat', 'como comes come comemos comen'],
+  ['tener', 'to have', 'tengo tienes tiene tenemos tienen'],
+  ['vivir', 'to live', 'vivo vives vive vivimos viven'],
+  ['ir', 'to go', 'voy vas va vamos van'],
+  ['estar', 'to be', 'estoy estás está estamos están'],
+  ['hacer', 'to do or make', 'hago haces hace hacemos hacen'],
 ]
 
 // Mix subjects and verbs so the previous answer doesn't give away the next one.
