@@ -3,6 +3,21 @@ import { unlock } from './voice/playback.ts'
 import { queue, minutes, ratings, type Card, type Rating } from './review.ts'
 
 const main = document.querySelector('main')!
+const deck = document.querySelector<HTMLSelectElement>('#deck')!
+const logout = document.querySelector<HTMLButtonElement>('#logout')!
+deck.onchange = () => {
+  localStorage.setItem('chapter', deck.value)
+  if (location.hash === '#voice') unlock()
+  void render()
+}
+logout.onclick = async () => {
+  try {
+    await api('auth/sign-out', {})
+    location.reload()
+  } catch {
+    logout.textContent = 'Couldn’t sign out. Retry'
+  }
+}
 let cleanup: (() => void) | undefined
 let page = 0
 let notice = ''
@@ -11,8 +26,33 @@ async function api(path: string, data?: object) {
   const response = await fetch(`/api/${path}`, data && {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-tutor': '1' }, body: JSON.stringify(data),
   })
+  if (response.status === 401 && !path.startsWith('auth/')) signIn()
   if (!response.ok) throw new Error(String(response.status))
   return response.json()
+}
+
+function signIn() {
+  page++
+  cleanup?.()
+  document.body.classList.add('locked')
+  main.innerHTML = `<form><h1>Sign in to Palabra</h1>
+    <input type="hidden" autocomplete="username" value="camden">
+    <label>Admin password<input type="password" autocomplete="current-password" required maxlength="128"></label>
+    <button class="primary">Sign in</button><p role="alert"></p></form>`
+  const form = main.querySelector('form')!
+  form.onsubmit = async event => {
+    event.preventDefault()
+    const button = form.querySelector('button')!
+    button.disabled = true
+    try {
+      await api('auth/sign-in/email', { email: 'camden@palabra.invalid', password: form.querySelector<HTMLInputElement>('input[type=password]')!.value })
+      void render()
+    } catch (error) {
+      button.disabled = false
+      form.querySelector('[role=alert]')!.textContent = error instanceof Error && error.message === '429'
+        ? 'Too many attempts. Wait a minute and try again.' : 'Couldn’t sign in. Check your password and try again.'
+    }
+  }
 }
 
 function escape(value: string) {
@@ -55,7 +95,7 @@ function progress(cards: Card[], now: number, ai: boolean, assessment: string | 
   }
 }
 
-async function render(finished = false) {
+async function render(skipped = false) {
   cleanup?.()
   cleanup = undefined
   const current = ++page
@@ -65,7 +105,7 @@ async function render(finished = false) {
     else a.removeAttribute('aria-current')
   }
   main.textContent = 'Loading cards…'
-  let state: { cards: Card[], now: number, ai: boolean, assessment: string | null }
+  let state: { cards: Card[], now: number, ai: boolean, authenticated: boolean, assessment: string | null }
   try {
     state = await api('cards')
   } catch {
@@ -76,14 +116,32 @@ async function render(finished = false) {
     return
   }
   if (current !== page) return
-  const { cards, now, ai } = state
-  if (mode === '#progress') return progress(cards, now, ai, state.assessment)
+  const { now, ai } = state
+  document.body.classList.remove('locked')
+  logout.hidden = !state.authenticated
+  const chapters = new Map(state.cards.filter(c => c.chapter).map(c => [c.chapter, c.title]))
+  deck.replaceChildren(new Option('All words', '0'))
+  for (const [number, title] of chapters) deck.add(new Option(`${number} · ${title}`, String(number)))
+  deck.value = localStorage.getItem('chapter') ?? '0'
+  if (!deck.value) deck.value = '0'
+  deck.hidden = !chapters.size
+  const cards = deck.value === '0' ? state.cards : state.cards.filter(c => c.chapter === Number(deck.value))
+    .sort((a,b) => a.position! - b.position!)
+  if (mode === '#progress') {
+    progress(cards, now, ai, state.assessment)
+    if (deck.value !== '0') {
+      main.querySelector('button')?.remove()
+      main.querySelector('[role=status]')!.textContent = 'Original practice aligned with the chapter topics in ¿Cómo se dice? (11th edition).'
+    }
+    return
+  }
   const batch = queue(cards, now)
-  if (finished || !batch.length) {
+  const started = Date.now()
+  if (skipped || !batch.length) {
     const next = Math.min(...cards.map(c => c.due))
-    main.innerHTML = `<h1>${finished ? '¡Muy bien! Round complete.' : 'All caught up'}</h1>
-      <p>${batch.length ? (mode === '#voice' ? 'Only graded answers count toward progress.' : 'Your ratings are saved.') : `Next review: ${when(next, now)}`}</p>
-      <button class="primary">${batch.length ? 'Start next round' : 'Check for reviews'}</button> <a href="#progress">View progress</a>`
+    main.innerHTML = `<h1>${batch.length ? 'End of deck' : 'All caught up'}</h1>
+      <p>${batch.length ? 'Only graded answers count toward progress.' : `Next review: ${when(next, now)}`}</p>
+      <button class="primary">${batch.length ? 'Practice again' : 'Check for reviews'}</button> <a href="#progress">View progress</a>`
     main.querySelector('button')!.onclick = () => {
       if (mode === '#voice') unlock()
       void render()
@@ -93,12 +151,15 @@ async function render(finished = false) {
   main.innerHTML = '<div class="row count"></div><div id="study"></div>'
   const root = document.getElementById('study')!
   let index = 0
+  let eligible = cards
   function count() {
-    main.querySelector('.count')!.innerHTML = `<strong>Card ${index + 1} of ${batch.length}</strong><div class="meter">${batch.map((_, i) => `<i class="${i <= index ? 'active' : ''}"></i>`).join('')}</div>`
+    main.querySelector('.count')!.innerHTML = `<strong>Card ${index + 1} of ${batch.length}</strong><div class="meter"><i style="width:${100 * (index + 1) / batch.length}%"></i></div>`
   }
   async function save(id: string, rating: Rating | null, feedback?: Promise<void>) {
+    const card = batch[index]
     try {
-      if (rating !== null) await api('review', { id, rating, reviews: batch[index].reviews })
+      if (rating === null) eligible = eligible.filter(c => c !== card)
+      else Object.assign(card, await api('review', { id, rating, reviews: card.reviews }))
     } catch (error) {
       if (error instanceof Error && error.message === '409') {
         if (page === current) void render()
@@ -109,7 +170,9 @@ async function render(finished = false) {
     await feedback
     if (page !== current) return
     index++
-    if (index === batch.length) return void render(true)
+    // Keep Voice's array in sync as reviews become due during a long session.
+    batch.splice(index, batch.length - index, ...queue(eligible, now + Date.now() - started))
+    if (index === batch.length) return void render(eligible.length !== cards.length)
     count()
     if (mode !== '#voice') flashcard()
   }
@@ -117,7 +180,7 @@ async function render(finished = false) {
     const card = batch[index]
     root.innerHTML = `<article class="card" aria-live="polite">
       <span class="tag">${card.reviews ? 'Review' : 'New word'}</span>
-      <h1 class="word" lang="es">${escape(card.spanish)}</h1>
+      <h1 class="word${card.spanish.length > 14 ? ' long' : ''}" lang="es">${escape(card.spanish)}</h1>
       ${revealed ? `<p class="meaning">${escape(card.english)}</p>` : ''}
       <p class="sentence" lang="es">${escape(card.example)}</p>
       ${revealed ? `<p class="translation">${escape(card.translation)}</p>` : ''}</article>

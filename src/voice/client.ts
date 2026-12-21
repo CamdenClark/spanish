@@ -57,6 +57,7 @@ export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) 
 
   function prompt(message?: string) {
     const card = cards[position];
+    cue.classList.toggle('long', card.english.length > 14);
     cue.textContent = card.english;
     show(message ?? "Say it in Spanish.", available ? "Gemini checks your recording via OpenRouter (up to 8 seconds)." :
       "Listening only. Answers won’t be graded.");

@@ -3,6 +3,7 @@
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@effect/platform-node": "4.2.1",
     "alchemy": "2.0.0-beta.88",
+    "better-auth": "1.7.31",
     "effect": "4.2.1"
   },
   "devDependencies": {
@@ -18,7 +19,7 @@
     "build": "node build.mjs",
     "dev": "npm run build && node dev.mjs",
     "check": "tsc --noEmit",
-    "test": "npm run build && tsx --test test/*.test.ts src/voice/server.test.mjs",
+    "test": "npm run build && tsx --test test/*.test.ts test/*.test.mjs src/voice/server.test.mjs",
     "deploy": "npm run build && alchemy deploy"
   }
 }

@@ -1,6 +1,7 @@
 export const ratings = ['again', 'hard', 'good', 'easy'] as const
 export type Rating = typeof ratings[number]
 export type Card = {
+  chapter: number | null, title: string | null, position: number | null,
   id: string, spanish: string, english: string, example: string, translation: string,
   interval: number, due: number, reviews: number, misses: number, rating: Rating | null
 }
@@ -15,5 +16,5 @@ export function minutes(previous: number, rating: Rating) {
 }
 
 export function queue(cards: Card[], now: number) {
-  return cards.filter(c => c.due <= now).sort((a, b) => Number(!a.reviews) - Number(!b.reviews) || a.due - b.due).slice(0, 5)
+  return cards.filter(c => c.due <= now).sort((a, b) => Number(!a.reviews) - Number(!b.reviews) || a.due - b.due)
 }

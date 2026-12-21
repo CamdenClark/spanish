@@ -1,6 +1,6 @@
 # Palabra
 
-A single-learner Spanish tutor. Flashcards and Voice share five-word rounds. Due reviews come before new words. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
+A single-learner Spanish tutor. Flashcards and Voice continue until the selected deck has no more cards ready. Due reviews come before new words. Again resets the interval to one minute. Good and Easy extend it. Gemini Decision 2 grades recorded answers automatically: correct saves Good, incorrect saves Again and unclear prompts a retry. Show answer in Voice skips grading.
 
 ## Run locally
 
@@ -12,4 +12,6 @@ Voice plays Gemini 2.5 Flash TTS (Kore) for English cues, Spanish answers and fe
 
 ## Cloudflare
 
-Following [Rat Stack](https://ratstack.sh/), Effect schemas check ratings and model replies, and an Alchemy Effect program declares the Worker, assets, D1 binding and migration. Configure the Cloudflare provider with `npx alchemy profile edit --profile default --add Cloudflare`. Set `TUTOR_PASSWORD` (strong ASCII password) and `OPENROUTER_API_KEY` securely. Run `npm run deploy -- --stage prod --dry-run` to plan and omit `--dry-run` to deploy. Preserve the private `.alchemy/` state for subsequent deployments. The API requires HTTP Basic username `camden` and the configured password over HTTPS. A new deployment starts with its own deck, separate from the local preview.
+Following [Rat Stack](https://ratstack.sh/), Effect schemas check ratings and model replies, and an Alchemy Effect program declares the Worker, assets, D1 binding and migrations. Configure Cloudflare with `npx alchemy profile edit --profile default --add Cloudflare`. Set `TUTOR_PASSWORD` (16–128 characters) and `OPENROUTER_API_KEY` securely. Run `npm run deploy -- --stage prod --dry-run` to plan and omit `--dry-run` to deploy. Preserve the private `.alchemy/` state. Only a Better Auth session for the seeded Camden account can access the API. Public signup is disabled. The Worker receives the salted password hash, not the password. A new deployment starts with its own deck, separate from the local preview.
+
+The three chapter decks are original practice aligned to [¿Cómo se dice?, 11th edition](https://faculty.cengage.com/works/9781337104647). The build turns `content/chapters.json` into a D1 migration. Starter overlaps share one review record. New chapter clips are synthesized and cached on demand.

@@ -36,7 +36,7 @@ export function playback(signal: AbortSignal) {
   }
 
   function word(id: string, lang: 'en' | 'es') {
-    return id.length === 36 ? `/api/speech/${id}/${lang}` : `/audio/${id}-${lang}.mp3`
+    return id.includes('-') ? `/api/speech/${id}/${lang}` : `/audio/${id}-${lang}.mp3`
   }
 
   function prepare(id: string) {

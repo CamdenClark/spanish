@@ -1,9 +1,9 @@
-import type { D1Database } from '@cloudflare/workers-types'
+import { authorize, type AuthEnv } from './auth.ts'
 import { Effect, Option, Schema } from 'effect'
 import { minutes, ratings, type Card } from './review.ts'
 import { clip, handleVoice } from './voice/server.ts'
 
-type Env = { DB: D1Database, LOCAL?: string, PASSWORD?: string, OPENROUTER_API_KEY: string }
+type Env = AuthEnv & { LOCAL?: string, OPENROUTER_API_KEY: string }
 const Review = Schema.Struct({ id: Schema.String, reviews: Schema.Int, rating: Schema.Literals(ratings) })
 const text = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(250))
 const Lesson = Schema.Struct({
@@ -38,16 +38,18 @@ function generate(cards: Card[], key: string) {
 export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(task: Promise<unknown>): void }) {
     const { DB, OPENROUTER_API_KEY: key } = env
-    if (env.LOCAL !== 'true' && (!env.PASSWORD || request.headers.get('authorization') !== `Basic ${btoa(`camden:${env.PASSWORD}`)}`)) {
-      return new Response('Sign in', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Spanish"' } })
+    if (env.LOCAL !== 'true') {
+      const response = await authorize(request, env)
+      if (response) return response
     }
     const { pathname } = new URL(request.url)
-    const all = async () => (await DB.prepare('SELECT * FROM cards ORDER BY rowid').all<Card>()).results
+    const all = async () => (await DB.prepare(`SELECT c.*, ch.chapter, ch.title, ch.position
+      FROM cards c LEFT JOIN chapters ch ON ch.spanish=c.spanish ORDER BY c.rowid`).all<Card>()).results
     if (pathname === '/api/cards' && request.method === 'GET') {
       const assessment = await DB.prepare('SELECT assessment FROM tutor WHERE id=1').first<string>('assessment')
-      return Response.json({ cards: await all(), assessment, ai: Boolean(key), now: Date.now() }, { headers: { 'cache-control': 'no-store' } })
+      return Response.json({ cards: await all(), assessment, ai: Boolean(key), authenticated: env.LOCAL !== 'true', now: Date.now() }, { headers: { 'cache-control': 'no-store' } })
     }
-    const speech = pathname.match(/^\/api\/speech\/([\da-f-]{36})\/(en|es)$/)
+    const speech = pathname.match(/^\/api\/speech\/([\da-f-]{36}|chapter-\d+-\d+)\/(en|es)$/)
     if (speech && request.method === 'GET' && request.headers.get('x-tutor') === '1') {
       const audio = await clip(DB, key, speech[1], speech[2] === 'en' ? 'en' : 'es')
       return audio ? new Response(audio, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=2592000, immutable' } })
