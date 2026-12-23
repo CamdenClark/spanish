@@ -1,3 +1,7 @@
+import type { Card } from '../review.ts'
+
+type Cue = Pick<Card, 'id' | 'edited_cue'>
+
 // Mobile browsers require resume() inside the tap, before the deck request.
 let context: AudioContext | undefined
 export function unlock() {
@@ -35,13 +39,14 @@ export function playback(signal: AbortSignal) {
     return task
   }
 
-  function word(id: string, lang: 'en' | 'es') {
-    return id.includes('-') ? `/api/speech/${id}/${lang}` : `/audio/${id}-${lang}.mp3`
+  function word({ id, edited_cue }: Cue, lang: 'en' | 'es') {
+    // Bypass old immutable chapter responses cached before cards were editable.
+    return id.includes('-') || edited_cue ? `/api/speech/${id}/${lang}?v=2` : `/audio/${id}-${lang}.mp3`
   }
 
-  function prepare(id: string) {
-    void load(word(id, 'en'))
-    void load(word(id, 'es'))
+  function prepare(card: Cue) {
+    void load(word(card, 'en'))
+    void load(word(card, 'es'))
   }
   for (const cue of ['correct', 'incorrect']) void load(`/audio/${cue}.mp3`)
 
@@ -74,9 +79,9 @@ export function playback(signal: AbortSignal) {
 
   return {
     stop, prepare,
-    prompt(id: string) { return play([word(id, 'en')]) },
-    answer(id: string, verdict?: 'correct' | 'incorrect') {
-      const spanish = word(id, 'es')
+    prompt(card: Cue) { return play([word(card, 'en')]) },
+    answer(card: Cue, verdict?: 'correct' | 'incorrect') {
+      const spanish = word(card, 'es')
       return play(verdict ? [`/audio/${verdict}.mp3`, spanish] : [spanish], true)
     },
   }

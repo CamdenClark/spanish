@@ -1,4 +1,6 @@
 import { mountConjugations } from './conjugations/client.ts'
+import { mountTogether } from './together/client.ts'
+import { mountDeck } from './deck.ts'
 import { mountVoice } from './voice/client.ts'
 import { unlock } from './voice/playback.ts'
 import { queue, minutes, ratings, type Card, type Rating } from './review.ts'
@@ -32,23 +34,78 @@ function signIn() {
   page++
   cleanup?.()
   document.body.classList.add('locked')
-  main.innerHTML = `<form><h1>Sign in to Palabra</h1>
-    <input type="hidden" autocomplete="username" value="camden">
-    <label>Admin password<input type="password" autocomplete="current-password" required maxlength="128"></label>
+  main.innerHTML = `<form><div class="forest" lang="es">¡Hola!</div><h1>Sign in to Mapache</h1>
+    <label>Username<select name="username" autocomplete="username"><option>camden</option><option>aaron</option></select></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
     <button class="primary">Sign in</button><p role="alert"></p></form>`
   const form = main.querySelector('form')!
   form.onsubmit = async event => {
     event.preventDefault()
+    const data = new FormData(form)
+    const password = data.get('password')
+    const alert = form.querySelector('[role=alert]')!
     const button = form.querySelector('button')!
     button.disabled = true
     try {
-      await api('auth/sign-in/email', { email: 'camden@palabra.invalid', password: form.querySelector<HTMLInputElement>('input[type=password]')!.value })
+      await api('auth/sign-in/email', { email: `${data.get('username')}@palabra.invalid`, password })
       void render()
     } catch (error) {
       button.disabled = false
-      form.querySelector('[role=alert]')!.textContent = error instanceof Error && error.message === '429'
+      alert.textContent = error instanceof Error && error.message === '429'
         ? 'Too many attempts. Wait a minute and try again.' : 'Couldn’t sign in. Check your password and try again.'
     }
+  }
+}
+
+function setupAaron() {
+  const section = document.createElement('section')
+  section.innerHTML = `<h2>Aaron’s account</h2><p>You can generate a password for <strong>aaron</strong> only once. Copy it before leaving this page and share it privately with Aaron.</p>
+    <button class="primary">Generate password</button><p role="status"></p>`
+  main.append(section)
+  const button = section.querySelector('button')!
+  const status = section.querySelector('[role=status]')!
+  button.onclick = async () => {
+    button.disabled = true
+    try {
+      const { password } = await api('auth/generate-password', {})
+      if (!section.isConnected) return
+      button.textContent = 'Copy password'
+      status.textContent = 'Password ready. Copy it now.'
+      const done = document.createElement('button')
+      done.textContent = 'Done'
+      done.className = 'primary'
+      done.hidden = true
+      section.append(done)
+      const clear = () => {
+        window.removeEventListener('pagehide', clear)
+        section.remove()
+        cleanup = undefined
+      }
+      done.onclick = clear
+      window.addEventListener('pagehide', clear, { once: true })
+      cleanup = clear
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(password)
+          status.textContent = 'Password copied. Share it privately before tapping Done.'
+        } catch {
+          const input = document.createElement('input')
+          input.readOnly = true
+          input.autocomplete = 'off'
+          input.value = password
+          input.setAttribute('aria-label', 'Aaron’s password')
+          status.replaceChildren('Copy the selected password manually. ', input)
+          input.select()
+        }
+        done.hidden = false
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === '409') {
+        button.remove()
+        status.textContent = 'Aaron already has a password. It can’t be generated again.'
+      } else status.textContent = 'Couldn’t generate a password. Check your connection and try again.'
+    }
+    button.disabled = false
   }
 }
 
@@ -68,8 +125,9 @@ function when(due: number, now: number) {
 function progress(cards: Card[], now: number, ai: boolean, assessment: string | null) {
   const seen = cards.filter(c => c.reviews).sort((a,b) => a.due - b.due)
   const known = seen.filter(c => c.interval >= 1440).length
-  main.innerHTML = `<h1>Vocabulary progress</h1>
-    <p>${known} familiar · ${seen.length - known} learning · ${cards.length - seen.length} new</p>
+  main.innerHTML = `<h1 class="forest">Vocabulary<br>progress</h1>
+    <div class="stats"><div><strong>${known}</strong>Familiar</div><div><strong>${seen.length - known}</strong>Learning</div><div><strong>${cards.length - seen.length}</strong>New</div></div>
+    <a class="manage" href="#deck">Manage my cards ›</a>
     ${seen.length ? `<table><thead><tr><th>Word</th><th>Last rating</th><th>Next review</th></tr></thead><tbody>${seen.map(c =>
       `<tr><td lang="es">${escape(c.spanish)}<span lang="en">${escape(c.english)}</span></td><td>${c.rating}</td><td>${when(c.due, now)}</td></tr>`).join('')}</tbody></table>` : '<p>Rate a flashcard or record a Voice answer to start tracking words.</p>'}
     <p class="note">Familiar words have a review interval of at least one day.</p>
@@ -97,8 +155,8 @@ async function render(skipped = false) {
   cleanup = undefined
   const current = ++page
   const mode = location.hash
-  const practice = { '#cards': 'Flashcards', '#voice': 'Voice', '#conjugations': 'Conjugations' }[mode]
-  home.hidden = Boolean(practice) || mode === '#progress'
+  const practice = { '#cards': 'Flashcards', '#voice': 'Voice', '#conjugations': 'Conjugations', '#together': 'Together' }[mode]
+  home.hidden = Boolean(practice) || mode === '#progress' || mode === '#deck'
   path.hidden = !home.hidden
   path.querySelector('strong')!.textContent = practice ?? ''
   window.scrollTo(0, 0)
@@ -108,7 +166,7 @@ async function render(skipped = false) {
   }
   if (!home.hidden && !document.body.classList.contains('locked')) return main.replaceChildren()
   main.textContent = 'Loading…'
-  let state: { cards: Card[], now: number, ai: boolean, authenticated: boolean, assessment: string | null }
+  let state: { cards: Card[], now: number, ai: boolean, authenticated: boolean, learner: string, canGeneratePassword: boolean, assessment: string | null }
   try {
     state = await api('cards')
   } catch {
@@ -122,13 +180,29 @@ async function render(skipped = false) {
   const { now, ai, cards } = state
   document.body.classList.remove('locked')
   logout.hidden = !state.authenticated
+  const name = state.learner === 'camden' ? 'Camden' : 'Aaron'
+  home.querySelector('h1 span')!.textContent = name
+  logout.textContent = `Sign out (${name})`
   if (!home.hidden) return main.replaceChildren()
+  if (mode === '#deck') {
+    mountDeck(main, cards, api, escape)
+    return
+  }
+  if (mode === '#together') {
+    cleanup = mountTogether(main, api)
+    return
+  }
   if (mode === '#conjugations') {
     cleanup = mountConjugations(main, api)
     return
   }
   if (mode === '#progress') {
     progress(cards, now, ai, state.assessment)
+    if (state.canGeneratePassword) setupAaron()
+    return
+  }
+  if (!cards.length) {
+    main.innerHTML = '<h1>Your deck is empty</h1><a href="#deck">Add your first card ›</a>'
     return
   }
   const batch = queue(cards, now)
@@ -157,7 +231,7 @@ async function render(skipped = false) {
       if (rating === null) eligible = eligible.filter(c => c !== card)
       else Object.assign(card, await api('review', { id, rating, reviews: card.reviews }))
     } catch (error) {
-      if (error instanceof Error && error.message === '409') {
+      if (error instanceof Error && ['404', '409'].includes(error.message)) {
         if (page === current) void render()
         return
       }

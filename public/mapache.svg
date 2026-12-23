@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 240 206">
+  <view id="face" viewBox="39 -6 162 139"/>
+  <style>#face:target ~ g > :not(g){display:none}</style>
+  <defs>
+    <path id="tail" d="M155 186Q194 207 221 171C251 131 221 103 206 121S205 160 162 151Z"/>
+    <clipPath id="stripes"><use href="#tail"/></clipPath>
+    <g id="ear">
+      <path d="M56 64Q31 -28 97 26" fill="#839797"/>
+      <path d="M63 48Q49 2 84 29" fill="#344547" stroke="none"/>
+    </g>
+    <g id="eye">
+      <path fill="#293d41" d="M114 83C111 48 83 48 55 83Q68 107 97 101Z"/>
+      <ellipse cx="92" cy="77" rx="9" ry="12" fill="#14292e"/>
+      <circle cx="89" cy="73" r="3.6" fill="white"/>
+      <ellipse cx="74" cy="91" rx="9" ry="4.5" fill="#ff9679"/>
+      <path d="M81 50Q86 45 94 46" stroke="#fff5dc" stroke-width="5"/>
+    </g>
+  </defs>
+  <g stroke="#20383b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="#829797">
+    <use href="#tail"/>
+    <path d="M203 128l33 8m-44 14 34 25m-45-20-5 45" stroke-width="17" clip-path="url(#stripes)"/>
+    <path d="M57 202Q55 119 111 113T182 202"/>
+    <path d="M80 202Q87 146 118 146T158 202" fill="#fff4da" stroke="none"/>
+    <path d="M74 156Q41 154 32 123L15 129Q16 171 63 184"/>
+    <path d="M17 144Q-2 131 8 121Q2 103 14 108Q19 93 27 111Q38 101 37 119Q49 112 43 130Q36 144 17 144Z" fill="#32484b"/>
+    <path d="M13 132q6-16 16-4t-16 4M13 118h1m7-5h1m7 5h1" stroke="#ffb093" stroke-width="5"/>
+    <path d="M159 130q32 24 6 53l-17-10 1-14"/>
+    <path d="M169 179q-7 23-25 11t4-22q12-2 21 11" fill="#32484b"/>
+    <path d="M151 136q33-12 43 1l-24 8 13 14q-26 1-32-23M67 117q-4 25 46 50 48-20 53-49Z" fill="#f37449"/>
+    <path d="M87 141l26 16 24-13" fill="none" stroke="#ffbc70" stroke-width="3"/>
+    <g transform="rotate(-5 120 75)">
+      <use href="#ear"/><use href="#ear" transform="translate(240) scale(-1 1)"/>
+      <path d="M46 86Q51 22 111 20L106 10Q120 10 128 21L139 12 138 22Q188 31 194 86Q180 128 120 128T46 86Z"/>
+      <path fill="#fff4da" stroke="none" d="M48 85Q67 56 88 57Q103 56 120 79Q138 55 152 57Q175 57 192 85Q180 126 120 126T48 85"/>
+      <g stroke="none"><use href="#eye"/><use href="#eye" transform="translate(240) scale(-1 1)"/></g>
+      <ellipse cx="120" cy="99" rx="27" ry="20" fill="#fff4da" stroke="none"/>
+      <path d="M110 88Q119 83 130 88Q130 94 120 97Q110 94 110 88M109 102Q120 106 131 102Q121 123 109 102" fill="#20383b"/>
+      <path d="M116 109h8" stroke="#fc8f78" stroke-width="3"/>
+    </g>
+    <path d="M15 91l-7-8m23 5-1-13m153-53 6-12m3 22 12-6" stroke="#dd6939"/>
+  </g>
+</svg>

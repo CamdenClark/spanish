@@ -7,15 +7,16 @@ import { hashPassword } from 'better-auth/crypto'
 
 const headers = { 'x-tutor': '1', 'Content-Type': 'application/json' }
 
-test('private Worker requires the admin session, blocks registration and revokes sign-out', async t => {
+test('only Camden can generate Aaron’s password once and both sessions stay isolated', async t => {
   const origin = 'https://palabra.example.org'
   const password = crypto.randomUUID()
-  const mf = await start({}, { ORIGIN: origin, BETTER_AUTH_SECRET: crypto.randomUUID(), ADMIN_HASH: await hashPassword(password) })
+  const ADMIN_HASH = await hashPassword(password)
+  const mf = await start({}, { ORIGIN: origin, BETTER_AUTH_SECRET: crypto.randomUUID(), ADMIN_HASH })
   t.after(() => mf.dispose())
   const call = (path: string, body?: object, cookie = '') => mf.dispatchFetch(origin + '/api/' + path, {
     method: body ? 'POST' : 'GET', headers: { ...headers, origin, cookie }, body: JSON.stringify(body),
   })
-  for (const route of ['cards', 'speech/'+crypto.randomUUID()+'/en', 'conjugations', 'conjugations/review', 'lesson', 'review', 'voice']) {
+  for (const route of ['cards', 'together', 'speech/'+crypto.randomUUID()+'/en', 'conjugations', 'conjugations/review', 'lesson', 'review', 'voice']) {
     assert.equal((await call(route, ['lesson','review','voice','conjugations/review'].includes(route) ? {} : undefined)).status, 401)
   }
   const email = 'camden@palabra.invalid'
@@ -26,10 +27,83 @@ test('private Worker requires the admin session, blocks registration and revokes
   const session = login.headers.get('set-cookie')!
   assert.ok(session.includes('HttpOnly') && session.includes('Secure'))
   const cookie = session.split(';')[0]
-  assert.equal((await call('cards', undefined, cookie)).status, 200)
+  type State = { learner: string, canGeneratePassword: boolean, cards: Card[], assessment: string | null }
+  const cards = async (session: string) => (await call('cards', undefined, session)).json() as Promise<State>
+  assert.equal((await cards(cookie)).canGeneratePassword, true)
+  for (const route of ['auth/invite', 'auth/activate']) assert.equal((await call(route, {}, cookie)).status, 404)
+  const generate = (session: string) => call('auth/generate-password', {}, session)
+  assert.equal((await generate('')).status, 403)
+  const attempts = await Promise.all([generate(cookie), generate(cookie)])
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409])
+  const created = attempts.find(r => r.ok)!
+  assert.equal(created.headers.get('cache-control'), 'no-store')
+  const { password: aaronPassword } = await created.json() as { password: string }
+  assert.ok(/^[A-Za-z0-9_-]{32}$/.test(aaronPassword))
+  const db = await mf.getD1Database('DB')
+  const stored = await db.prepare("SELECT password FROM account WHERE userId='aaron'").first('password')
+  assert.ok(stored && stored !== aaronPassword)
+  assert.equal((await generate(cookie)).status, 409)
+  assert.ok(await db.prepare("SELECT password FROM account WHERE userId='camden'").first('password') === ADMIN_HASH)
+  const second = await call('auth/sign-in/email', { email: 'aaron@palabra.invalid', password: aaronPassword })
+  assert.equal(second.status, 200)
+  const aaron = second.headers.get('set-cookie')!.split(';')[0]
+  assert.equal((await generate(aaron)).status, 403)
+  assert.equal((await cards(aaron)).learner, 'aaron')
+  assert.equal((await cards(cookie)).learner, 'camden')
+  const pick = { round: 0, action: 'pick', choice: 2, learner: 'aaron' }
+  assert.equal((await call('together', pick, cookie)).status, 403)
+  assert.equal((await call('together', pick, aaron)).status, 200)
+  assert.deepEqual(await (await call('together', undefined, cookie)).json(),
+    { round: 0, learner: 'camden', ready: true, solved: false, target: null })
+  for (const [route, id] of [['review', 'bread'], ['conjugations/review', 'present:ser:tú']]) {
+    assert.equal((await call(route, { id, reviews: 0, rating: 'again', learner: 'camden' }, aaron)).status, 200)
+    assert.equal((await call(route, { id, reviews: 0, rating: 'easy' }, cookie)).status, 200)
+  }
+  await db.prepare("INSERT INTO assessments VALUES ('camden','Private')").run()
+  const privateId = crypto.randomUUID()
+  await db.prepare("INSERT INTO cards(learner,id,spanish,english,example,translation) VALUES ('camden',?,'mi','my','mi casa','my house')").bind(privateId).run()
+  await db.prepare("INSERT INTO speech VALUES ('camden',?,'es',x'01')").bind(privateId).run()
+  assert.equal((await call('review', { id: privateId, reviews: 0, rating: 'easy' }, aaron)).status, 404)
+  assert.equal((await call(`speech/${privateId}/es`, undefined, aaron)).status, 503)
+  assert.equal((await call(`speech/${privateId}/es`, undefined, cookie)).status, 200)
+  for (const session of [aaron, cookie]) {
+    const state = await cards(session)
+    const { forms } = await (await call('conjugations', undefined, session)).json() as { forms: Pick<Card, 'id' | 'rating'>[] }
+    const rating = session === aaron ? 'again' : 'easy'
+    assert.equal(state.cards.find(c => c.id === 'bread')?.rating, rating)
+    assert.equal(forms.find(f => f.id === 'present:ser:tú')?.rating, rating)
+    assert.equal(state.assessment, session === aaron ? null : 'Private')
+    assert.equal(state.cards.length, session === aaron ? 85 : 86)
+    assert.equal(state.canGeneratePassword, false)
+  }
+  const word = { spanish: '  la nube ', english: 'cloud', example: '', translation: '', learner: 'camden' }
+  assert.equal((await call('cards', word)).status, 401)
+  assert.equal((await call('cards', { ...word, spanish: '  ' }, aaron)).status, 400)
+  const added = await (await call('cards', word, aaron)).json() as { id: string }
+  assert.ok(added.id)
+  assert.equal((await call('cards', word, aaron)).status, 409)
+  assert.equal((await call('cards', { ...word, id: privateId }, aaron)).status, 404)
+  assert.equal((await call('cards/remove', added, cookie)).status, 404)
+  assert.equal((await cards(cookie)).cards.some(c => c.spanish === 'la nube'), false)
+  assert.equal((await call('cards', word, cookie)).status, 200)
+  await db.prepare("INSERT INTO speech VALUES ('aaron','hello','en',x'01'), ('camden','hello','en',x'02')").run()
+  await call('review', { id: 'hello', reviews: 0, rating: 'good' }, aaron)
+  const hello = async (session: string) => (await cards(session)).cards.find(c => c.id === 'hello')!
+  const before = await hello(aaron)
+  assert.equal((await call('cards', { ...word, id: 'hello' }, aaron)).status, 409)
+  assert.equal((await call('cards', { ...before, spanish: 'buenas', english: 'hi' }, aaron)).status, 200)
+  assert.deepEqual(await hello(aaron), { ...before, spanish: 'buenas', english: 'hi', edited_cue: 1 })
+  assert.equal((await hello(cookie)).spanish, 'hola')
+  assert.deepEqual((await db.prepare("SELECT learner FROM speech WHERE card='hello'").all()).results, [{ learner: 'camden' }])
+  assert.equal((await call('cards/remove', { id: 'hello', learner: 'aaron' }, cookie)).status, 200)
+  assert.equal(await hello(cookie), undefined)
+  assert.equal((await hello(aaron)).spanish, 'buenas')
+  assert.equal((await call('cards/remove', added, aaron)).status, 200)
+  assert.equal((await cards(cookie)).cards.at(-1)?.spanish, 'la nube')
   assert.equal((await call('voice', { check:true }, cookie)).status, 200)
   assert.equal((await call('auth/sign-out', {}, cookie)).status, 200)
   assert.equal((await call('cards', undefined, cookie)).status, 401)
+  assert.equal((await call('cards', undefined, aaron)).status, 200)
 })
 
 test('both modes see one schedule, stale ratings cannot double-count, and due reviews come first', async t => {
@@ -69,7 +143,7 @@ test('lesson uses reviewed words, rejects malformed output and saves assessment 
   const mf = await start()
   t.after(() => mf.dispose())
   const DB = await mf.getD1Database('DB')
-  await DB.prepare("UPDATE cards SET reviews=2, misses=1, rating='hard' WHERE id='bread'").run()
+  await DB.prepare("UPDATE cards SET reviews=2, misses=1, rating='hard' WHERE learner='camden' AND id='bread'").run()
   const env = { DB, LOCAL: 'true', OPENROUTER_API_KEY: 'example' }
   const background: Promise<unknown>[] = []
   const request = (path: string) => worker.fetch(new Request('https://example.org/api/'+path, {
@@ -103,4 +177,6 @@ test('lesson uses reviewed words, rejects malformed output and saves assessment 
     assert.equal((await clip.text()).trim(), lang === 'en' ? 'RIFFTranslate: cheese.' : 'RIFFel queso.')
   }
   assert.equal(spoken.length, 2)
+  assert.equal(await DB.prepare("SELECT id FROM cards WHERE learner='aaron' AND spanish='el queso'").first(), null)
+  assert.equal(await DB.prepare("SELECT assessment FROM assessments WHERE learner='aaron'").first(), null)
 })

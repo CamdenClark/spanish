@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS together (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  round INTEGER NOT NULL,
+  turn INTEGER NOT NULL,
+  host TEXT
+);
+INSERT OR IGNORE INTO together VALUES (1, 0, -1, NULL);

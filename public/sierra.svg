@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 164" preserveAspectRatio="none">
+  <defs>
+    <g id="pine"><path d="M0 0l-14 36 7-2-14 30 10-3-17 33q28 6 56 0L12 61l9 3-15-31 8 3Z"/></g>
+    <path id="flower" d="M0 0q-14-4-5-9 2-12 9-3 10-1 5 7Q8 3 0 0"/>
+  </defs>
+  <path fill="#fffbee" d="M301 44q4-10 18-9 11-25 32-6 15-3 22 15M509 29q3-7 15-8 11-24 30-6 15-2 21 14"/>
+  <path fill="#afcfc0" d="M0 125Q70 96 156 119T349 91L425 51 503 85 600 37V164H0"/>
+  <path fill="#79b2a0" d="M0 115Q61 132 119 132T301 110Q382 81 449 106T600 72V164H0"/>
+  <g fill="#508d7b"><use href="#pine" transform="translate(325 78) scale(.8)"/><use href="#pine" transform="translate(566 26) scale(1.3)"/></g>
+  <path fill="#468773" d="M0 132Q84 161 165 145T309 130Q455 161 600 103V164H0"/>
+  <g fill="#276256"><use href="#pine" transform="translate(360 52)"/><use href="#pine" transform="translate(535 62)"/><use href="#pine" transform="translate(598 53) scale(1.2)"/>
+    <path d="M0 149Q41 140 103 164H0M199 164Q236 142 266 151Q275 132 296 143Q316 120 362 151L503 155Q539 129 560 140Q576 121 600 124V164"/>
+  </g>
+  <g fill="#ffcb65"><use href="#flower" transform="translate(285 154) scale(.65)"/><use href="#flower" transform="translate(304 147) scale(.44)"/><use href="#flower" transform="translate(558 153) scale(.7)"/><use href="#flower" transform="translate(30 156) scale(.6)"/></g>
+</svg>

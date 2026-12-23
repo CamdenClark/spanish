@@ -1,8 +1,9 @@
 import { encodeAnswer } from "./audio";
 import { playback, unlock } from "./playback";
+import type { Card } from "../review.ts";
 
 type Options = {
-  cards: readonly { id: string; english: string; spanish: string }[];
+  cards: readonly Card[];
   ai: boolean;
   onResult: (id: string, rating: "again" | "good" | null, feedback: Promise<void>) => Promise<void>;
 };
@@ -63,10 +64,10 @@ export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) 
       "Listening only. Answers won’t be graded.");
     if (available) button("Record answer", record, true);
     button("Show answer", () => { unlock(); void reveal(); }, !available);
-    button("Listen", () => { unlock(); void audio.prompt(card.id); });
-    if (!message) void audio.prompt(card.id);
-    audio.prepare(card.id);
-    if (cards[position + 1]) audio.prepare(cards[position + 1].id);
+    button("Listen", () => { unlock(); void audio.prompt(card); });
+    if (!message) void audio.prompt(card);
+    audio.prepare(card);
+    if (cards[position + 1]) audio.prepare(cards[position + 1]);
   }
 
   async function reveal(verdict?: "correct" | "incorrect") {
@@ -74,7 +75,7 @@ export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) 
     const label = verdict === "correct" ? "Correct!" : verdict === "incorrect" ? "Not quite." : "";
     show(`${label} ${card.spanish}`.trim(), verdict ? "" : "Not graded.");
     try {
-      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again", audio.answer(card.id, verdict));
+      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again", audio.answer(card, verdict));
     } catch {
       if (!signal.aborted) prompt("Couldn’t save your answer. Please try again.");
       return;

@@ -1,11 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import type { Learner } from '../auth.ts';
 
-export async function clip(db: D1Database, key: string, id: string, lang: 'en' | 'es') {
-  const cached = await db.prepare('SELECT wav FROM speech WHERE card=? AND lang=?')
-    .bind(id, lang).first<number[]>('wav');
+export async function clip(db: D1Database, key: string, learner: Learner, id: string, lang: 'en' | 'es') {
+  const cached = await db.prepare('SELECT wav FROM speech WHERE learner=? AND card=? AND lang=?')
+    .bind(learner, id, lang).first<number[]>('wav');
   if (cached) return new Uint8Array(cached);
-  const card = await db.prepare('SELECT english, spanish FROM cards WHERE id=?')
-    .bind(id).first<{ english: string; spanish: string }>();
+  const card = await db.prepare('SELECT english, spanish FROM cards WHERE learner=? AND id=?')
+    .bind(learner, id).first<{ english: string; spanish: string }>();
   if (!card || !key) return null;
   const response = await fetch('https://openrouter.ai/api/v1/audio/speech', {
     method: 'POST', signal: AbortSignal.timeout(12000),
@@ -19,7 +20,9 @@ export async function clip(db: D1Database, key: string, id: string, lang: 'en' |
   if (!response?.ok) return null;
   const wav = new Uint8Array(await response.arrayBuffer());
   if (wav.length <= 44 || String.fromCharCode(...wav.slice(0, 4)) !== 'RIFF') return null;
-  await db.prepare('INSERT OR IGNORE INTO speech VALUES (?,?,?)').bind(id, lang, wav).run();
+  // A learner can edit or remove the card while synthesis is in flight.
+  await db.prepare(`INSERT OR IGNORE INTO speech SELECT learner,id,?,? FROM cards
+    WHERE learner=? AND id=? AND english=? AND spanish=?`).bind(lang, wav, learner, id, card.english, card.spanish).run();
   return wav;
 }
 
@@ -29,7 +32,8 @@ const criteria = {
   unclear: "Silence, noise or speech too unclear to assess.",
 };
 
-export async function handleVoice(request: Request, openRouterKey: string): Promise<Response> {
+export async function handleVoice(request: Request, openRouterKey: string,
+  ownsCard: (spanish: string, english: string) => Promise<boolean>): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return new Response(null, { status: 415 });
@@ -47,6 +51,8 @@ export async function handleVoice(request: Request, openRouterKey: string): Prom
       audio.length % 4 || !/^UklGR[a-zA-Z0-9+/]+={0,2}$/.test(audio)) {
     return new Response(null, { status: 400 });
   }
+
+  if (!await ownsCard(spanish, english)) return new Response(null, { status: 404 });
 
   // Decision 2 can infer a correct answer from the reference alone on silence.
   // The recorder sends mono 16-bit PCM at 16 kHz. Require 20 ms above -48 dB.

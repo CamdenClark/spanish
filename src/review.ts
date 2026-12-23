@@ -1,6 +1,7 @@
 export const ratings = ['again', 'hard', 'good', 'easy'] as const
 export type Rating = typeof ratings[number]
 export type Card = {
+  edited_cue: number,
   chapter: number | null, title: string | null, position: number | null,
   id: string, spanish: string, english: string, example: string, translation: string,
   interval: number, due: number, reviews: number, misses: number, rating: Rating | null

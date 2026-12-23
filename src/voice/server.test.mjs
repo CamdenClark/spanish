@@ -33,7 +33,7 @@ test('keyless practice and bad recordings never contact OpenRouter', async t => 
   assert.deepEqual(await (await handleVoice(request({ check: true }), '')).json(), { available: false });
   assert.equal((await handleVoice(request(answer), '')).status, 503);
   for (const audio of [recording(0), recording(-1)]) {
-    const response = await handleVoice(request({ ...answer, audio }), 'key');
+    const response = await handleVoice(request({ ...answer, audio }), 'key', async () => true);
     assert.deepEqual(await response.json(), { verdict: 'unclear' });
   }
   for (const audio of ['', 'not audio', 'UklGR' + 'A'.repeat(400000)]) {
@@ -47,8 +47,10 @@ test('forwards WAV and returns only valid Gemini decisions', async t => {
   const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({
     answers: { translation: { type: 'choice', choice: verdict, confidence: 0.98 } },
   }));
+  assert.equal((await handleVoice(request(answer), 'key', async () => false)).status, 404);
+  assert.equal(upstream.mock.callCount(), 0);
   for (verdict of ['correct', 'incorrect', 'unclear']) {
-    assert.deepEqual(await (await handleVoice(request(answer), 'key')).json(), { verdict });
+    assert.deepEqual(await (await handleVoice(request(answer), 'key', async () => true)).json(), { verdict });
   }
   const [url, options] = upstream.mock.calls[0].arguments;
   assert.equal(url, 'https://openrouter.ai/api/v1/decisions');
@@ -58,7 +60,7 @@ test('forwards WAV and returns only valid Gemini decisions', async t => {
   assert.equal(body.questions.translation.type, 'choice');
   assert.deepEqual(body.state[1].input_audio, { data: answer.audio, format: 'wav' });
   verdict = 'unexpected';
-  assert.equal((await handleVoice(request(answer), 'key')).status, 502);
+  assert.equal((await handleVoice(request(answer), 'key', async () => true)).status, 502);
 });
 
 test('the grading route cannot synthesize arbitrary text', async t => {

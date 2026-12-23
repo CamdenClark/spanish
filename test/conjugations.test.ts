@@ -9,10 +9,10 @@ test('present forms have separate schedules and due reviews precede new forms', 
   t.after(() => mf.dispose())
   const db = await mf.getD1Database('DB')
   const url = 'https://example.org/api/conjugations'
-  const load = async (): Promise<Form[]> => (await (await handleConjugations(new Request(url), db)).json()).forms
+  const load = async (): Promise<Form[]> => (await (await handleConjugations(new Request(url), db, 'camden')).json()).forms
   const rate = (id: string, rating: string, reviews = 0, header = '1') => handleConjugations(new Request(url + '/review', {
     method: 'POST', headers: { 'x-tutor': header }, body: JSON.stringify({ id, rating, reviews }),
-  }), db)
+  }), db, 'camden')
   const forms = await load()
   assert.equal(new Set(forms.map(f => f.id)).size, 40)
   assert.ok(forms.every(f => f.subject !== 'vosotros'))
