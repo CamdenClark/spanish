@@ -16,3 +16,8 @@ nav a[href="#chat"] svg{background:#d9edf7;color:#275f7a}
 .chat textarea{width:100%;resize:vertical;padding:10px 12px;border-color:#b8c9be}
 .chat .primary{flex:none;width:auto}
 .chat a{padding:10px 0;font-weight:800}
+.chat small{display:block;color:var(--muted);margin:8px 0 12px}
+.chat .pages,.chat .thumbs{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.chat .pages button{width:auto;min-height:44px;background:#fffefb;border:1px solid #a4c9b7;border-radius:12px;padding:8px;color:var(--blue);font:inherit;font-weight:800;cursor:pointer}
+.chat .thumbs button{display:flex;gap:3px;align-items:center;padding:4px;font-size:20px}
+.chat .thumbs img{width:32px;height:40px;object-fit:cover;border-radius:6px}

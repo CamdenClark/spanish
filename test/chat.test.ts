@@ -53,7 +53,51 @@ test('chat scopes requests, history, cards and audio to the signed-in learner', 
   const other = await (await call(camden, 'chat', { ...request, message: 'Two breakfast words' })).json()
   assert.equal(other.added.length, 2)
   assert.ok(!prompts.at(-1)!.includes(request.message))
-  cards = Array(6).fill(cards[0])
+  cards = Array(31).fill(cards[0])
   assert.equal((await call(camden, 'chat', { ...request, id: crypto.randomUUID() })).status, 502)
   assert.deepEqual(await (await call(camden, 'chat')).json(), [other])
+})
+
+test('page imports require matching search evidence or private photos', async t => {
+  const mf = await start()
+  t.after(() => mf.dispose())
+  const env = { DB: await mf.getD1Database('DB'), LOCAL: 'true', OPENROUTER_API_KEY: 'example' }
+  const ask = (photos?: string[]) => worker.fetch(new Request('https://example.org/api/chat', {
+    method: 'POST', headers: { 'x-tutor': '1' },
+    body: JSON.stringify({ id: crypto.randomUUID(), message: 'Add items from pages 42–43 of Como se dice. Private note.', photos }),
+  }), env)
+  const source = 'https://example.org/list'
+  let content = '¿Cómo se dice? 11th edition, pages 43–44: el taller'
+  const card = { spanish: 'el taller', english: 'workshop', example: 'Voy al taller.', translation: 'I go to the workshop.' }
+  let cards = [card]
+  const queries: string[] = []
+  const photos = ['data:image/jpeg;base64,/9j/AA==']
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const payload = JSON.parse(String(init.body))
+    assert.equal(payload.model, 'deepseek/deepseek-v4.1-flash-1214')
+    if (payload.tools) {
+      queries.push(payload.messages[0].content)
+      return Response.json({ choices: [{ message: { annotations: [{ url_citation: { url: source, content } }] } }] })
+    }
+    if (Array.isArray(payload.messages[1].content)) assert.equal(payload.messages[1].content[1].image_url.url, photos[0])
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ source, cards }) } }] })
+  })
+  assert.equal((await ask()).status, 422)
+  content = '¿Cómo se dice? 11th edition, pages 42–43: el martillo'
+  assert.equal((await ask()).status, 422)
+  content += ', el taller'
+  const found = await (await ask()).json()
+  assert.equal(found.source, source)
+  assert.equal(found.added.length, 1)
+  assert.equal((await ask(['https://example.org/image.jpg'])).status, 400)
+  assert.equal((await ask(Array(4).fill(photos[0]))).status, 400)
+  cards = [card, ...Array.from({ length: 29 }, (_, i) => ({ ...card, spanish: `palabra ${i}` }))]
+  const imported = await (await ask(photos)).json()
+  assert.equal(imported.added.length, 29)
+  assert.equal(imported.source, 'photos')
+  assert.equal(queries.length, 3)
+  assert.ok(queries.every(q => q.includes('42–43') && !q.includes('Private note')))
+  const history = await (await worker.fetch(new Request('https://example.org/api/chat'), env)).json()
+  assert.deepEqual(history, [found, imported])
+  assert.ok(!JSON.stringify(history).includes('base64'))
 })
