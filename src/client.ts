@@ -1,3 +1,4 @@
+import { mountChat } from './chat/client.ts'
 import { mountConjugations } from './conjugations/client.ts'
 import { mountTogether } from './together/client.ts'
 import { mountDeck } from './deck.ts'
@@ -157,7 +158,7 @@ async function render(skipped = false) {
   cleanup = undefined
   const current = ++page
   const mode = location.hash
-  const practice = { '#cards': 'Flashcards', '#voice': 'Voice', '#conjugations': 'Conjugations', '#together': 'Together' }[mode]
+  const practice = { '#cards': 'Flashcards', '#voice': 'Voice', '#chat': 'Ask Mapache', '#conjugations': 'Conjugations', '#together': 'Together' }[mode]
   home.hidden = Boolean(practice) || mode === '#progress' || mode === '#deck'
   path.hidden = !home.hidden
   path.querySelector('strong')!.textContent = practice ?? ''
@@ -200,6 +201,7 @@ async function render(skipped = false) {
   home.querySelector('h1 span')!.textContent = name
   logout.textContent = `Sign out (${name})`
   if (!home.hidden) return main.replaceChildren()
+  if (mode === '#chat') return mountChat(main, api, escape, ai, unlock)
   if (mode === '#deck') {
     mountDeck(main, cards, api, escape)
     return

@@ -1,3 +1,4 @@
+import { handleChat } from './chat/server.ts'
 import { handleConjugations } from './conjugations/server.ts'
 import { handleTogether } from './together/server.ts'
 import { authorize, type AuthEnv } from './auth.ts'
@@ -50,6 +51,7 @@ export default {
     const learner = env.LOCAL === 'true' ? 'camden' : await authorize(request, env)
     if (learner instanceof Response) return learner
     const { pathname } = new URL(request.url)
+    if (pathname === '/api/chat') return handleChat(request, DB, learner, key)
     if (pathname === '/api/together') return handleTogether(request, DB, learner)
     if (pathname === '/api/conjugations' || pathname === '/api/conjugations/review') return handleConjugations(request, DB, learner)
     const all = async () => (await DB.prepare(`SELECT c.*, ch.chapter, ch.title, ch.position
