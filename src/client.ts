@@ -3,6 +3,7 @@ import { mountTogether } from './together/client.ts'
 import { mountDeck } from './deck.ts'
 import { mountVoice } from './voice/client.ts'
 import { unlock } from './voice/playback.ts'
+import { pending, remember, sendReview, settleReviews } from './pending.ts'
 import { queue, minutes, ratings, type Card, type Rating } from './review.ts'
 
 const main = document.querySelector('main')!
@@ -24,6 +25,7 @@ let notice = ''
 async function api(path: string, data?: object) {
   const response = await fetch(`/api/${path}`, data && {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-tutor': '1' }, body: JSON.stringify(data),
+    signal: path === 'review' ? AbortSignal.timeout(15000) : undefined,
   })
   if (response.status === 401 && !path.startsWith('auth/')) signIn()
   if (!response.ok) throw new Error(String(response.status))
@@ -168,7 +170,21 @@ async function render(skipped = false) {
   main.textContent = 'Loading…'
   let state: { cards: Card[], now: number, ai: boolean, authenticated: boolean, learner: string, canGeneratePassword: boolean, assessment: string | null }
   try {
+    await settleReviews()
+    if (current !== page) return
     state = await api('cards')
+    if (current !== page) return
+    const retries = pending(state.learner)
+    if (retries.length) {
+      try {
+        await Promise.all(retries.map(key => sendReview(key, api)))
+      } catch {
+        if (current === page) retrySave()
+        return
+      }
+      if (current !== page) return
+      state = await api('cards')
+    }
   } catch {
     if (current === page) {
       main.innerHTML = '<p role="alert">Couldn’t load your words.</p><button class="primary">Retry</button>'
@@ -177,7 +193,7 @@ async function render(skipped = false) {
     return
   }
   if (current !== page) return
-  const { now, ai, cards } = state
+  const { now, ai, cards, learner } = state
   document.body.classList.remove('locked')
   logout.hidden = !state.authenticated
   const name = state.learner === 'camden' ? 'Camden' : 'Aaron'
@@ -225,11 +241,24 @@ async function render(skipped = false) {
   function count() {
     main.querySelector('.count')!.innerHTML = `<strong>Card ${index + 1} of ${batch.length}</strong><div class="meter"><i style="width:${100 * (index + 1) / batch.length}%"></i></div>`
   }
+  function retrySave() {
+    main.innerHTML = '<p role="alert">Ratings are waiting to sync on this device.</p><button class="primary">Retry saving</button>'
+    main.querySelector('button')!.onclick = () => render()
+  }
+  function advance() {
+    if (page !== current) return
+    index++
+    // Keep Voice's array in sync as reviews become due during a long session.
+    batch.splice(index, batch.length - index, ...queue(eligible, now + Date.now() - started))
+    if (index === batch.length) return void render(eligible.length !== cards.length)
+    count()
+    if (mode !== '#voice') flashcard()
+  }
   async function save(id: string, rating: Rating | null, feedback?: Promise<void>) {
     const card = batch[index]
     try {
       if (rating === null) eligible = eligible.filter(c => c !== card)
-      else Object.assign(card, await api('review', { id, rating, reviews: card.reviews }))
+      else Object.assign(card, await api('review', { id, rating, reviews: card.reviews, expectedLearner: learner }))
     } catch (error) {
       if (error instanceof Error && ['404', '409'].includes(error.message)) {
         if (page === current) void render()
@@ -238,13 +267,7 @@ async function render(skipped = false) {
       throw error
     }
     await feedback
-    if (page !== current) return
-    index++
-    // Keep Voice's array in sync as reviews become due during a long session.
-    batch.splice(index, batch.length - index, ...queue(eligible, now + Date.now() - started))
-    if (index === batch.length) return void render(eligible.length !== cards.length)
-    count()
-    if (mode !== '#voice') flashcard()
+    advance()
   }
   function flashcard(revealed = false) {
     const card = batch[index]
@@ -263,6 +286,21 @@ async function render(skipped = false) {
     buttons.forEach((button, i) => button.onclick = async () => {
       if (!revealed) return flashcard(true)
       buttons.forEach(b => b.disabled = true)
+      const key = remember({ id: card.id, rating: ratings[i], reviews: card.reviews, expectedLearner: learner })
+      if (key) {
+        // Keep this card out of the queue until the server gives its exact due time.
+        card.due = Infinity
+        const request = sendReview(key, api)
+        advance()
+        try {
+          const saved = await request
+          if (saved) Object.assign(card, saved)
+          else if (page === current) void render()
+        } catch {
+          if (page === current) retrySave()
+        }
+        return
+      }
       try { await save(card.id, ratings[i]) } catch {
         buttons.forEach(b => b.disabled = false)
         root.querySelector('article')!.setAttribute('aria-label', 'Not saved')

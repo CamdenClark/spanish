@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { start } from '../dev.mjs'
 import { minutes, queue, type Card } from '../src/review.ts'
+import { pending, remember, sendReview, settleReviews } from '../src/pending.ts'
 import worker from '../src/worker.ts'
 import { hashPassword } from 'better-auth/crypto'
 
@@ -55,6 +56,8 @@ test('only Camden can generate Aaron’s password once and both sessions stay is
   assert.equal((await call('together', pick, aaron)).status, 200)
   assert.deepEqual(await (await call('together', undefined, cookie)).json(),
     { round: 0, learner: 'camden', ready: true, solved: false, target: null })
+  const queued = { id: 'bread', reviews: 0, rating: 'good', expectedLearner: 'camden' }
+  assert.equal((await call('review', queued, aaron)).status, 403)
   for (const [route, id] of [['review', 'bread'], ['conjugations/review', 'present:ser:tú']]) {
     assert.equal((await call(route, { id, reviews: 0, rating: 'again', learner: 'camden' }, aaron)).status, 200)
     assert.equal((await call(route, { id, reviews: 0, rating: 'easy' }, cookie)).status, 200)
@@ -137,6 +140,47 @@ test('both modes see one schedule, stale ratings cannot double-count, and due re
   assert.equal(minutes(4 * 1440, 'good'), 10 * 1440)
   assert.equal(minutes(4 * 1440, 'again'), 1)
   assert.equal((await post('/api/voice', { check: true })).status, 200)
+})
+
+test('rapid ratings survive failed requests and lost acknowledgements without repeating reviews', async t => {
+  const mf = await start()
+  t.after(() => mf.dispose())
+  const url = await mf.ready
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const items: Record<string, string> = {}
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: Object.assign(items, {
+    setItem(key: string, value: string) { items[key] = value },
+    getItem(key: string) { return items[key] },
+    removeItem(key: string) { delete items[key] },
+  }) })
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const api = async (path: string, data: object) => {
+    const response = await fetch(new URL(`/api/${path}`, url), { method: 'POST', headers, body: JSON.stringify(data) })
+    if (!response.ok) throw new Error(String(response.status))
+    return await response.json() as Card
+  }
+  const [coffee, bread, water] = ['coffee', 'bread', 'water'].map(id =>
+    remember({ expectedLearner: 'camden', id, reviews: 0, rating: 'again' })!)
+  assert.deepEqual(pending('aaron'), [])
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const slow = sendReview(coffee, async (...args) => { await gate; return api(...args) })
+  await assert.rejects(sendReview(bread, async () => { throw new Error('offline') }), /offline/)
+  await assert.rejects(sendReview(water, async (...args) => { await api(...args); throw new Error('lost') }), /lost/)
+  assert.equal(pending('camden').length, 3)
+  const draining = settleReviews()
+  release()
+  await draining
+  assert.deepEqual(pending('camden'), [bread, water])
+  assert.equal((await slow)?.id, 'coffee')
+  await Promise.all(pending('camden').map(key => sendReview(key, api)))
+  assert.deepEqual(pending('camden'), [])
+  const db = await mf.getD1Database('DB')
+  const { results } = await db.prepare('SELECT learner,id,reviews,misses FROM cards WHERE reviews>0 ORDER BY id').all()
+  assert.deepEqual(results, ['bread', 'coffee', 'water'].map(id => ({ learner: 'camden', id, reviews: 1, misses: 1 })))
 })
 
 test('lesson uses reviewed words, rejects malformed output and saves assessment without duplicates', async t => {

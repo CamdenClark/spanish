@@ -6,7 +6,9 @@ import { minutes, ratings, type Card } from './review.ts'
 import { clip, handleVoice } from './voice/server.ts'
 
 type Env = AuthEnv & { LOCAL?: string, OPENROUTER_API_KEY: string }
-const Review = Schema.Struct({ id: Schema.String, reviews: Schema.Int, rating: Schema.Literals(ratings) })
+const Review = Schema.Struct({
+  id: Schema.String, reviews: Schema.Int, rating: Schema.Literals(ratings), expectedLearner: Schema.optional(Schema.String),
+})
 const text = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(250))
 const cue = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(150))
 const CardInput = Schema.Struct({
@@ -96,7 +98,8 @@ export default {
     if (pathname === '/api/review') {
       const input = Schema.decodeUnknownOption(Review)(await request.json().catch(() => null))
       if (Option.isNone(input)) return new Response(null, { status: 400 })
-      const { id, rating, reviews } = input.value
+      const { id, rating, reviews, expectedLearner } = input.value
+      if (expectedLearner !== undefined && expectedLearner !== learner) return new Response(null, { status: 403 })
       const card = await DB.prepare('SELECT * FROM cards WHERE learner=? AND id=?').bind(learner, id).first<Card>()
       if (!card) return new Response(null, { status: 404 })
       const interval = minutes(card.interval, rating)
