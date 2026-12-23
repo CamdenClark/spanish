@@ -91,6 +91,9 @@ dialog .actions .primary{padding:14px 6px}
 .together .primary{flex:none}
 .actions{display:flex;gap:8px;margin-top:20px}
 .voice{flex-wrap:wrap}
+.voice-result{display:block;width:fit-content;margin:0 auto 8px;padding:5px 16px;border-radius:24px;font-weight:900;color:var(--blue);background:#d8f0e2}
+.voice-result.incorrect{color:#953b1d;background:#ffe2d1}
+.voice-result+span{font-size:24px;font-weight:750}
 .actions.voice button{min-width:70px;min-height:48px;padding:8px 4px}
 .voice button.primary{flex:2}
 .voice+.note{text-align:center}

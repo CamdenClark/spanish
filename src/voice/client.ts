@@ -25,6 +25,7 @@ export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) 
   const status = document.createElement("p");
   status.className = "sentence";
   status.setAttribute("role", "status");
+  status.setAttribute("aria-atomic", "true");
   const controls = document.createElement("div");
   controls.className = "actions voice";
   const note = document.createElement("p");
@@ -66,18 +67,31 @@ export function mountVoice(root: HTMLElement, { cards, ai, onResult }: Options) 
     button("Show answer", () => { unlock(); void reveal(); }, !available);
     button("Listen", () => { unlock(); void audio.prompt(card); });
     if (!message) void audio.prompt(card);
-    audio.prepare(card);
-    if (cards[position + 1]) audio.prepare(cards[position + 1]);
+    audio.prepare(card, cards.slice(position + 1, position + 3));
   }
 
   async function reveal(verdict?: "correct" | "incorrect") {
     const card = cards[position]!;
-    const label = verdict === "correct" ? "Correct!" : verdict === "incorrect" ? "Not quite." : "";
-    show(`${label} ${card.spanish}`.trim(), verdict ? "" : "Not graded.");
+    show("", verdict ? "" : "Not graded.");
+    if (verdict) {
+      const badge = document.createElement("strong");
+      badge.className = `voice-result ${verdict}`;
+      badge.textContent = verdict === "correct" ? "✓ Correct" : "✕ Not quite";
+      status.append(badge);
+    }
+    const answer = document.createElement("span");
+    answer.lang = "es";
+    answer.textContent = card.spanish;
+    status.append(answer);
+    const correct = verdict === "correct";
+    const feedback = correct ? new Promise<void>(resolve => setTimeout(resolve, 750)) : audio.answer(card);
     try {
-      await onResult(card.id, !verdict ? null : verdict === "correct" ? "good" : "again", audio.answer(card, verdict));
+      await onResult(card.id, !verdict ? null : correct ? "good" : "again", feedback);
     } catch {
-      if (!signal.aborted) prompt("Couldn’t save your answer. Please try again.");
+      if (!signal.aborted) {
+        audio.stop();
+        prompt("Couldn’t save your answer. Please try again.");
+      }
       return;
     }
     if (signal.aborted) return;

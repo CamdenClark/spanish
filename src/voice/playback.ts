@@ -44,45 +44,40 @@ export function playback(signal: AbortSignal) {
     return id.includes('-') || edited_cue ? `/api/speech/${id}/${lang}?v=2` : `/audio/${id}-${lang}.mp3`
   }
 
-  function prepare(card: Cue) {
+  function prepare(card: Cue, upcoming: Cue[]) {
     void load(word(card, 'en'))
     void load(word(card, 'es'))
+    for (const next of upcoming) void load(word(next, 'en'))
+    if (upcoming[0]) void load(word(upcoming[0], 'es'))
   }
-  for (const cue of ['correct', 'incorrect']) void load(`/audio/${cue}.mp3`)
 
-  async function play(urls: string[], feedback = false) {
+  async function play(url: string, feedback = false) {
     stop()
     const turn = generation
-    for (const url of urls) {
-      const pending = load(url)
-      // Never hold the round for a missing clip. Keep its text readable instead.
-      const buffer = feedback ? await Promise.race([pending, new Promise<null>(resolve => setTimeout(() => resolve(null), 900))]) : await pending
-      if (turn !== generation || signal.aborted || document.hidden) return
-      if (context?.state === 'suspended') await Promise.race([context.resume(), new Promise(r => setTimeout(r, 250))])
-      if (turn !== generation) return
-      if (!buffer || context?.state !== 'running') {
-        if (feedback && url === urls.at(-1)) await new Promise(r => setTimeout(r, 1400))
-        continue
-      }
-      const source = active = context.createBufferSource()
-      source.buffer = buffer
-      source.connect(context.destination)
-      await new Promise<void>(resolve => {
-        const timeout = window.setTimeout(resolve, buffer.duration * 1000 + 400)
-        source.onended = () => { clearTimeout(timeout); resolve() }
-        source.start()
-      })
-      if (turn !== generation) return
-      active = undefined
+    const pending = load(url)
+    // Never hold the round for a missing clip. Keep its text readable instead.
+    const buffer = feedback ? await Promise.race([pending, new Promise<null>(resolve => setTimeout(() => resolve(null), 900))]) : await pending
+    if (turn !== generation || signal.aborted || document.hidden) return
+    if (context?.state === 'suspended') await Promise.race([context.resume(), new Promise(r => setTimeout(r, 250))])
+    if (turn !== generation) return
+    if (!buffer || context?.state !== 'running') {
+      if (feedback) await new Promise(r => setTimeout(r, 1400))
+      return
     }
+    const source = active = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(context.destination)
+    await new Promise<void>(resolve => {
+      const timeout = window.setTimeout(resolve, buffer.duration * 1000 + 400)
+      source.onended = () => { clearTimeout(timeout); resolve() }
+      source.start()
+    })
+    if (turn === generation) active = undefined
   }
 
   return {
     stop, prepare,
-    prompt(card: Cue) { return play([word(card, 'en')]) },
-    answer(card: Cue, verdict?: 'correct' | 'incorrect') {
-      const spanish = word(card, 'es')
-      return play(verdict ? [`/audio/${verdict}.mp3`, spanish] : [spanish], true)
-    },
+    prompt(card: Cue) { return play(word(card, 'en')) },
+    answer(card: Cue) { return play(word(card, 'es'), true) },
   }
 }
